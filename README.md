@@ -4,6 +4,8 @@ A SillyTavern extension that turns the Recent Chats list on the welcome screen i
 
 Built for long-running roleplays with lots of branches and checkpoints, where the flat recent list stops being useful.
 
+![SillyTavern’s Recent Chats with pinned conversations, nested branches in Simba’s folder, lorebook menus, and a group folder](docs/images/chat-folders.png)
+
 ## Features
 
 - **One folder per character or group**, showing its chat count, message count and last activity.
