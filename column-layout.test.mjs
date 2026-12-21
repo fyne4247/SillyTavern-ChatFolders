@@ -92,6 +92,18 @@ test('growing Character borrows width from the next automatic column before wrap
     assert.equal(widths(withRoom).lore, 275);
 });
 
+test('resizing a squeezed line keeps the other columns at their displayed widths', () => {
+    const saved = { name: 352, lore: 225, threads: 92, messages: 97, date: 145 };
+    const layout = defaultFolders().map(item => ({ ...item, width: saved[item.id] }));
+    const line = [
+        { id: 'name', width: 221.4, shrunk: true }, { id: 'lore', width: 141.6, shrunk: true },
+        { id: 'threads', width: 72, shrunk: true }, { id: 'messages', width: 61, shrunk: true },
+        { id: 'date', width: 91.2, shrunk: true }, { id: 'actions', width: 71 },
+    ];
+    const resized = resizeColumnBoundary('folders', layout, 'lore', 121.6, line, 0);
+    assert.deepEqual(widths(resized), { name: 221, lore: 122, threads: 72, messages: 61, date: 91 });
+});
+
 test('divider movement stops at the available width and respects neighboring limits', () => {
     const layout = defaultFolders();
     const line = [{ id: 'name', width: 180 }, { id: 'lore', width: 125 }, { id: 'actions', width: 76 }];

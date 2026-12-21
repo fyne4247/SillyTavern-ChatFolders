@@ -30,6 +30,7 @@ import { chatStem, exclusiveChatBook, remapBranchCopyIdentity, remapBranchCopyBo
 const TAG = '[ChatFolders]';
 const SETTINGS_KEY = 'chatFolders';
 const LS_KEY = 'SillyTavern-ChatFolders.expanded';
+const LAST_KEY = 'SillyTavern-ChatFolders.lastChat';
 const ENHANCED = 'chatfolders-on'; // class added to .welcomePanel while our list replaces the original
 const ROOT_CLASS = 'chatfolders-root';
 
@@ -660,7 +661,11 @@ function togglePin(folder, chat) {
  */
 function onChatRenamed({ avatarId, groupId, oldFileName, newFileName } = {}) {
     if (settings().enabled && oldFileName && newFileName) {
-        branchSymbols.rename(groupId ? 'g:' + groupId : 'c:' + avatarId, chatStem(oldFileName), chatStem(newFileName));
+        const key = groupId ? 'g:' + groupId : 'c:' + avatarId;
+        const oldName = chatStem(oldFileName), newName = chatStem(newFileName);
+        branchSymbols.rename(key, oldName, newName);
+        const last = lastChatRef();
+        if (last?.key === key && last.name === oldName) rememberChat({ key, name: newName });
     }
     if (!settings().enabled || !knownPins) return; // never read them this session: nothing to restore
     const state = { ...knownPins };
@@ -913,11 +918,11 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
         nameContent.append(spacer);
     }
     if (parent) nameContent.classList.add('chatFoldersChild');
-    if (!flat && chat.children.length) nameContent.append(branchSymbols.button(folder, chat));
+    if (!flat && (chat.children.length || !parent)) nameContent.append(branchSymbols.button(folder, chat));
     if (flat) nameContent.append(pinnedAvatar(folder), el('strong', 'chatFoldersPinnedChar', folder.name), el('span', '', '–'));
     // The name always opens the chat, so a chat with branches doesn't need a double-click.
     const label = (original || parent) && settings().shortenChatTitles ? branchTitle(folder.name, chat.name, original) : chat.name;
-    const link = el('button', 'chatFoldersChatLink', label);
+    const link = el('button', 'chatFoldersChatLink' + (!flat && !parent && !original ? ' chatFoldersTopTitle' : ''), label);
     link.type = 'button';
     link.title = `Open ${chat.name}`;
     if (label !== chat.name) link.setAttribute('aria-description', chat.name);
@@ -955,7 +960,7 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
     }
     columns.attachRow(row, surface, flat ? 'pinned' : 'chats', cells, actions);
     setPinMark(row, pinnedNow.has(row.dataset.pinKey));
-    const current = currentChatRef();
+    const current = highlightedChat(surface);
     row.classList.toggle(CURRENT_CHAT, current?.key === folder.key && current.name === chat.name);
     const go = () => openChat(folder, chat.name);
     const isProtectedTarget = (target) => target instanceof Element && !!target.closest(
@@ -1065,7 +1070,7 @@ function createForkWatcher(folder, sortMode) {
 function renderTree(folder, chats, depth, into, expanded = loadExpanded(), sortMode = 'recent', surface = 'welcome', watcher, parent = null) {
     const nodes = new Map();
     for (const chat of sortChatSiblings(chats, sortMode, depth === 0)) {
-        const node = el('div', 'chatFoldersBranchNode');
+        const node = el('div', 'chatFoldersBranchNode' + (chat.summary ? ' chatFoldersFamily' : ''));
         node.dataset.chat = chat.name;
         node.dataset.count = String(chat.summary?.branches ?? chat.children.length);
         const row = renderChat(folder, chat, depth, false, surface, parent);
@@ -1121,7 +1126,7 @@ function folderAvatar(folder) {
 
 function renderFolder(folder, expandedState, apis, surface) {
     const box = el('div', 'chatFoldersFolder');
-    box.classList.toggle(CURRENT_FOLDER, currentChatRef()?.key === folder.key);
+    box.classList.toggle(CURRENT_FOLDER, highlightedChat(surface)?.key === folder.key);
     const head = el('div', 'chatFoldersHeader');
     const caret = el('i', 'fa-solid fa-chevron-right fa-fw chatFoldersCaret');
     const allButton = el('button', 'chatFoldersAll');
@@ -1199,10 +1204,8 @@ function renderFolder(folder, expandedState, apis, surface) {
             }
         }
         watcher?.disconnect();
-        if (folderHasBranches(folder)) {
-            branchSymbols.prepare(folder);
-            watcher = createForkWatcher(folder, sortMode);
-        }
+        branchSymbols.prepare(folder);
+        if (folderHasBranches(folder)) watcher = createForkWatcher(folder, sortMode);
         tree.replaceChildren();
         renderTree(folder, folder.chats, 0, tree, expanded, sortMode, surface, watcher);
         filled = true;
@@ -1249,7 +1252,7 @@ function renderPinnedFolder(entries, expandedState, apis, surface) {
     const owner = new Map(entries.map(({ folder, chat }) => [chat, folder]));
     const chats = entries.map(({ chat }) => chat);
     const box = el('div', 'chatFoldersFolder chatFoldersPinned');
-    const current = currentChatRef();
+    const current = highlightedChat(surface);
     box.classList.toggle(CURRENT_FOLDER, entries.some(({ folder, chat }) => folder.key === current?.key && chat.name === current.name));
     const head = el('div', 'chatFoldersHeader');
     head.tabIndex = 0;
@@ -1429,6 +1432,7 @@ function enhance(panel) {
             root.removeAttribute('role');
             root.removeAttribute('aria-live');
             renderInto(root, folders);
+            revealLastChat(root);
         },
         link: (folders) => autoLinkMemoryBooks(folders, current),
         onLinked: (linked, folders) => {
@@ -1558,6 +1562,47 @@ function currentChatRef() {
     return key ? { key, name } : null;
 }
 
+// The welcome screen marks the last opened chat. Remember it across page reloads,
+// but only bring it into view after leaving a chat.
+let lastChat;
+let inChat = false;
+let leftChat = false;
+
+function rememberChat(ref) {
+    lastChat = ref;
+    try { localStorage.setItem(LAST_KEY, JSON.stringify(ref)); } catch { /* storage unavailable */ }
+}
+
+function lastChatRef() {
+    if (lastChat === undefined) {
+        try { lastChat = JSON.parse(localStorage.getItem(LAST_KEY)); } catch { lastChat = null; }
+    }
+    return lastChat;
+}
+
+function trackChat() {
+    const current = currentChatRef();
+    if (current) rememberChat(current);
+    leftChat = !current && (inChat || leftChat);
+    inChat = !!current;
+}
+
+/** The chat a list highlights: the open one, or the last one opened when the welcome screen is showing. */
+function highlightedChat(surface) {
+    return currentChatRef() ?? (surface === 'welcome' ? lastChatRef() : null);
+}
+
+/** After leaving a chat, open the way to it on the welcome screen and scroll it to the middle, once. */
+function revealLastChat(root) {
+    if (!leftChat || currentChatRef()) return;
+    leftChat = false;
+    const row = openPathTo(root, lastChatRef(), true);
+    const box = row?.offsetParent && scrollBoxOf(root);
+    if (!box) return;
+    const at = row.getBoundingClientRect(), view = box.getBoundingClientRect();
+    box.scrollTop += at.top + at.height / 2 - view.top - box.clientHeight / 2;
+}
+
 /**
  * Open the current chat's folder, the branches above it and its own branches (none of it saved), then scroll
  * it to the middle: once per chat, or every time with center. A pinned chat is shown in the Pinned folder instead.
@@ -1565,25 +1610,31 @@ function currentChatRef() {
 function revealCurrentChat(root, { center = false } = {}) {
     const current = currentChatRef();
     if (!current) return;
+    const row = openPathTo(root, current, false);
+    if (row) scrollToCurrent(row, current, center);
+}
+
+function openPathTo(root, current, persist) {
     const apis = rootApis(root);
     const pinned = apis.get(PIN_FOLDER_KEY);
     if (pinned?.box.classList.contains(CURRENT_FOLDER)) {
-        pinned.setOpen(true, false);
-        const row = pinned.box.querySelector('.' + CURRENT_CHAT);
-        if (row) scrollToCurrent(row, current, center);
-        return;
+        pinned.setOpen(true, persist);
+        return pinned.box.querySelector('.' + CURRENT_CHAT);
     }
     const api = apis.get(current.key);
-    if (!api) return;
-    api.setOpen(true, false);
+    if (!api) return null;
+    api.setOpen(true, persist);
     const row = [...api.box.querySelectorAll('.chatFoldersChat')].find(r => r.dataset.chatName === current.name);
-    if (!row) return;
+    if (!row) return null;
     for (let node = row.parentElement; node && api.box.contains(node); node = node.parentElement?.closest('.chatFoldersBranchNode')) {
         if (!node.querySelector(':scope > .chatFoldersBranchBody')) continue;
-        node.classList.add('open');
-        syncBranchCaret(node);
+        if (persist) setBranchOpen(api.folder, { name: node.dataset.chat }, node, true);
+        else {
+            node.classList.add('open');
+            syncBranchCaret(node);
+        }
     }
-    scrollToCurrent(row, current, center);
+    return row;
 }
 
 function scrollToCurrent(row, current, center) {
@@ -1654,7 +1705,8 @@ function folderRecordOpen(st) {
 function anyFolderOpen() {
     const live = liveApis();
     // The open chat's folder always stays open, so it doesn't count.
-    if (live.length) return live.some(([, api]) => api.box.classList.contains('open') && !api.box.classList.contains(CURRENT_FOLDER));
+    const chatOpen = !!currentChatRef();
+    if (live.length) return live.some(([, api]) => api.box.classList.contains('open') && !(chatOpen && api.box.classList.contains(CURRENT_FOLDER)));
     const st = loadExpanded();
     return !!st.__expandAll || folderRecordOpen(st);
 }
@@ -1918,6 +1970,7 @@ function migrateStorageKeys() {
         eventSource.on(event_types.APP_READY, scan);
         eventSource.makeFirst(event_types.CHAT_CHANGED, preserveRenamedBranchCopy);
         eventSource.makeFirst(event_types.CHAT_CHANGED, primeWelcome);
+        eventSource.makeFirst(event_types.CHAT_CHANGED, trackChat); // before the welcome panel is built
         eventSource.on(event_types.CHAT_CHANGED, showSidebarSelection);
         eventSource.makeLast(event_types.CHAT_RENAMED, onChatRenamed);
         eventSource.on(event_types.CHAT_RENAMED, renameLinkedMemoryBook);

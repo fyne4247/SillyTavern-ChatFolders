@@ -18,15 +18,13 @@ function randomSymbol(used) {
     }
 }
 
+function parentsOf(chats) {
+    return chats.filter(chat => chat.children.length).flatMap(chat => [chat, ...parentsOf(chat.children)]);
+}
+
 export function assignSymbols(chats, saved = {}) {
-    const parents = [];
-    const collect = list => {
-        for (const chat of list) if (chat.children.length) {
-            parents.push(chat);
-            collect(chat.children);
-        }
-    };
-    collect(chats);
+    const parents = parentsOf(chats);
+    const singles = chats.filter(chat => !chat.children.length);
     const seen = new Set(), duplicates = new Set();
     for (const { integrity } of parents) {
         if (seen.has(integrity)) duplicates.add(integrity);
@@ -45,10 +43,25 @@ export function assignSymbols(chats, saved = {}) {
             used.add(symbol);
         }
     }
+    // Fork references need distinct parents. Unbranched chats have no references,
+    // so theirs may repeat once every shape in the folder is taken.
+    const ids = singles.map(chat => chat.integrity);
+    for (const chat of singles) {
+        const id = chat.integrity;
+        const byName = 'name:' + chat.name;
+        chat.symbolKey = typeof id === 'string' && id && !seen.has(id) && ids.indexOf(id) === ids.lastIndexOf(id) ? 'id:' + id : byName;
+        const symbol = saved?.[chat.symbolKey] ?? saved?.[byName];
+        if (valid(symbol)) result[chat.symbolKey] = symbol;
+    }
+    const pick = () => {
+        const taken = new Set(Object.values(result));
+        return shapes.some(id => !taken.has(id)) ? randomSymbol(taken) : null;
+    };
     for (const { symbolKey } of parents) if (!result[symbolKey]) {
-        result[symbolKey] = randomSymbol(used);
+        result[symbolKey] = pick() ?? randomSymbol(used);
         used.add(result[symbolKey]);
     }
+    for (const { symbolKey } of singles) result[symbolKey] ??= pick() ?? shapes[Math.floor(Math.random() * shapes.length)];
     return result;
 }
 
@@ -68,9 +81,9 @@ function draw(element, symbol) {
 function pickSymbol(trigger, name, current, used, change) {
     const dialog = document.createElement('dialog');
     dialog.className = 'chatFoldersSymbolPicker';
-    dialog.setAttribute('aria-label', 'Choose a branch symbol');
+    dialog.setAttribute('aria-label', 'Choose a chat symbol');
     const title = document.createElement('strong');
-    title.textContent = 'Branch symbol';
+    title.textContent = 'Chat symbol';
     const description = document.createElement('div');
     description.className = 'chatFoldersSymbolName';
     description.textContent = name;
@@ -89,7 +102,7 @@ function pickSymbol(trigger, name, current, used, change) {
     for (const id of shapes) {
         const item = button('', () => choose(id));
         item.disabled = id !== current && used.has(id);
-        item.title = describe(id) + (item.disabled ? ' (already used in this folder)' : '');
+        item.title = describe(id) + (item.disabled ? ' (already used by a branched chat in this folder)' : '');
         item.setAttribute('aria-label', item.title);
         item.setAttribute('aria-pressed', String(id === current));
         if (id === current) item.autofocus = true;
@@ -162,7 +175,7 @@ export function createBranchSymbols(settings, save) {
                     : fork.estimated ? 'Estimated from shared messages at #' + fork.index : 'Recorded at message #' + fork.index;
                 item.setAttribute('aria-label', detail + '. Show parent (' + label + ') — ' + source.name);
             } else {
-                item.title = 'Change branch symbol (' + label + ') — ' + source.name;
+                item.title = 'Change symbol (' + label + ') — ' + source.name;
                 item.setAttribute('aria-label', item.title);
             }
         };
@@ -176,7 +189,8 @@ export function createBranchSymbols(settings, save) {
                 target.row.addEventListener('blur', () => target.row.classList.remove('chatFoldersSource'), { once: true });
                 return;
             }
-            pickSymbol(item, source.name, value(), new Set(Object.values(saved())), symbol => {
+            const used = new Set(parentsOf(folder.chats).map(chat => saved()[chat.symbolKey]));
+            pickSymbol(item, source.name, value(), used, symbol => {
                 saved()[source.symbolKey] = symbol;
                 save();
                 for (const link of document.querySelectorAll('[data-cf-symbol]')) {

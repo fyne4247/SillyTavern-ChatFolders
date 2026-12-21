@@ -31,6 +31,14 @@
     flex: var(--cf-cell-grow, 0) 1 min(100%, var(--cf-cell-width));
     min-width: 0; max-width: 100%; box-sizing: border-box;
 }
+.chatFoldersMeasuring > .chatFoldersColumn { flex-shrink: 0 !important; }
+/* Wide enough for one line: squeeze columns that do not fit instead of wrapping. */
+@container chatfolders (width > 700px) {
+    .chatfolders-root:not(.chatfolders-sidebar) :is(.chatFoldersHeader, .chatFoldersChat, .chatFoldersSummary, .chatFoldersSortRow) { flex-wrap: nowrap; }
+    .chatfolders-root:not(.chatfolders-sidebar) .chatFoldersColumn { min-width: var(--cf-cell-min, 0); }
+    /* Names and lorebooks have the most room to give. */
+    .chatfolders-root:not(.chatfolders-sidebar) :is([data-cf-column="name"], [data-cf-column="lore"]) { flex-shrink: 3; }
+}
 .chatFoldersColumn[hidden] { display: none !important; }
 /* Pinned rows stay flat. Reserve the space used by Threads / Forked from. */
 @container chatfolders (min-width: 1000px) {
@@ -63,11 +71,18 @@
 .chatFoldersBranchCaret { margin-right: 4px; }
 .chatFoldersBranchSpacer { display: inline-block; width: 1.25em; margin-right: 4px; }
 
-/* A summary expands the family. Only real rows have chat actions. */
-.chatFoldersSummary {
-    cursor: pointer; background: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, transparent);
+/* A summary expands the family. Closed, it looks like any other top-level chat;
+   open, a lighter outlined box holds the chats that belong to it. */
+.chatFoldersSummary { cursor: pointer; }
+.chatFoldersSummary:hover { background: var(--white30a); }
+.chatFoldersChatLink.chatFoldersTopTitle { font-weight: bold; }
+.chatFoldersFamily > .chatFoldersBranchBody {
+    margin: 0 2px 4px; overflow: hidden; border-radius: 8px;
+    border: 2px solid color-mix(in srgb, var(--SmartThemeBodyColor) 40%, transparent);
+    background: color-mix(in srgb, var(--SmartThemeBodyColor) 9%, transparent);
 }
-.chatFoldersSummary:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 13%, transparent); }
+/* Offset the box's margin and border so its columns still line up with the headings. */
+.chatFoldersFamily > .chatFoldersBranchBody .chatFoldersChat { padding-inline: calc(var(--cf-pad) - 4px); }
 .chatFoldersSummaryName, .chatFoldersSummaryToggle {
     display: flex; gap: 3px; align-items: center; min-width: 0;
 }
@@ -101,10 +116,18 @@
     stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
 }
 .chatFoldersSymbol:has(svg + svg) svg { width: 0.93em; }
-.chatFoldersColumnHeading[data-cf-column="fork"] { container-type: inline-size; }
+.chatFoldersColumnHeading:is([data-cf-column="fork"], [data-cf-column="threads"], [data-cf-column="messages"], [data-cf-column="date"]) { container-type: inline-size; }
 @container (max-width: 8.8em) {
     [data-cf-column="fork"] .chatFoldersSortText { display: none; }
     [data-cf-column="fork"] .chatFoldersSortCompact { display: inline; }
+}
+@container (max-width: 7.4em) {
+    :is([data-cf-column="messages"], [data-cf-column="date"]) .chatFoldersSortText { display: none; }
+    :is([data-cf-column="messages"], [data-cf-column="date"]) .chatFoldersSortCompact { display: inline; }
+}
+@container (max-width: 6em) {
+    [data-cf-column="threads"] .chatFoldersSortText { display: none; }
+    [data-cf-column="threads"] .chatFoldersSortCompact { display: inline; }
 }
 .chatFoldersFork { display: flex; align-items: center; min-width: 0; }
 .chatFoldersForkLink {
@@ -183,7 +206,7 @@ dialog.chatFoldersSymbolPicker {
 .chatFoldersLoading { min-height: 3.2em; display: flex; align-items: center; justify-content: center; }
 .chatFoldersLoadingMessage { padding: 10px; opacity: 0.7; }
 
-/* Automatic widths adapt to available list space. Custom widths wrap with
+/* Automatic widths adapt to available list space. Below 700px, columns wrap with
    the same order and sizes in headings and rows, even in the sidebar. */
 @container chatfolders (max-width: 900px) {
     .chatFoldersHeader, .chatFoldersChat, .chatFoldersSummary, .chatFoldersSortRow { --cf-default-lore: 16em; }

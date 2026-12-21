@@ -40,7 +40,8 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             const fmtDate = () => 'Dec 21';
             const pinOf = (_folder, chat) => chat.name;
             const pinKeyOf = value => value;
-            const currentChatRef = () => null;
+            const highlightedChat = () => null;
+            const branchSymbols = { button: () => document.createElement('button') };
             const attachPreview = () => {};
             const CURRENT_CHAT = 'current';
             const pinnedNow = new Set();
@@ -108,6 +109,49 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         assert.deepEqual(await defaultWidths(sidebar), [narrowThreads, narrowThreads]);
         await welcome.evaluate(node => { node.style.width = '1094px'; });
         assert.deepEqual(await defaultWidths(welcome), [wideThreads, wideThreads]);
+        // Widths saved in a wide window must still fit one line in a narrower one.
+        await page.evaluate(() => {
+            const saved = { name: 352, lore: 225, fork: 92, threads: 92, messages: 97, date: 145 };
+            const scope = ids => ids.map(id => ({ id, visible: true, width: saved[id] }));
+            fixture.getStore().columnLayouts = { welcome: {
+                folders: scope(['name', 'lore', 'threads', 'messages', 'date']),
+                chats: scope(['name', 'lore', 'fork', 'messages', 'date']),
+            } };
+            fixture.reload();
+        });
+        for (const listWidth of [701, 717, 850, 1094]) {
+            await welcome.evaluate((node, px) => { node.style.width = `${px}px`; }, listWidth);
+            const problems = await welcome.evaluate(node => {
+                const found = [];
+                const lefts = {};
+                for (const row of node.querySelectorAll('[data-cf-scope="folders"], [data-cf-scope="chats"]')) {
+                    const cells = [...row.children].map(cell => [cell.dataset.cfColumn, cell.getBoundingClientRect()]);
+                    const bounds = row.getBoundingClientRect();
+                    for (const [index, [id, rect]] of cells.entries()) {
+                        if (index && rect.left < cells[index - 1][1].right - 1) found.push(`${row.className}: ${id} wrapped`);
+                        if (rect.right > bounds.right + 1) found.push(`${row.className}: ${id} overflows`);
+                        const key = `${row.dataset.cfScope}-${id}`;
+                        if (Math.abs((lefts[key] ??= rect.left) - rect.left) > 1.5) found.push(`${row.className}: ${id} misaligned`);
+                    }
+                }
+                for (const text of node.querySelectorAll('.chatFoldersSortText, .chatFoldersSortCompact')) {
+                    if (text.clientWidth && text.scrollWidth > text.clientWidth) found.push(`${text.textContent} clipped`);
+                }
+                return found;
+            });
+            assert.deepEqual(problems, [], `one aligned line at ${listWidth}px`);
+        }
+        await welcome.evaluate(node => { node.style.width = '717px'; });
+        if (process.env.CF_SHOT) await welcome.screenshot({ path: process.env.CF_SHOT });
+        const squeezed = welcome.locator('.chatFoldersSortRow[data-cf-scope="folders"]').getByRole('separator', { name: 'Resize Character' });
+        const squeezedBox = await squeezed.boundingBox();
+        await page.mouse.move(squeezedBox.x + 6, squeezedBox.y + 8);
+        await page.mouse.down();
+        await page.mouse.move(squeezedBox.x - 14, squeezedBox.y + 8, { steps: 4 });
+        await page.mouse.up();
+        assert.ok(Math.abs((await squeezed.boundingBox()).x - squeezedBox.x + 20) < 2.5, 'divider follows the pointer in a squeezed row');
+        await page.evaluate(() => { fixture.getStore().columnLayouts = {}; fixture.reload(); });
+        await welcome.evaluate(node => { node.style.width = '1094px'; });
         const folderHeader = welcome.locator('.chatFoldersSortRow[data-cf-scope="folders"]');
         const folderData = welcome.locator('.chatFoldersHeader[data-cf-scope="folders"]');
         const order = row => row.locator(':scope > [data-cf-column]').evaluateAll(cells => cells.map(cell => cell.dataset.cfColumn));

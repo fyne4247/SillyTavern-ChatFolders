@@ -55,6 +55,8 @@ export function moveColumn(layout, id, offset) {
 // name at its measured width and, if needed, borrow room from columns to its
 // right. Measurements describe the current wrapped line, including its gaps
 // and reserved action cell; a resize must stay within that line's available room.
+// Cells marked shrunk are displayed below their preferred width. Keep them at the
+// displayed width, or they would spring back and pull the divider off the pointer.
 export function resizeColumnBoundary(scope, layout, id, requestedWidth, line, freeSpace) {
     const definitions = new Map(COLUMN_SCOPES[scope].columns.map(column => [column.id, column]));
     const index = line.findIndex(cell => cell.id === id);
@@ -63,7 +65,8 @@ export function resizeColumnBoundary(scope, layout, id, requestedWidth, line, fr
     const current = line[index].width;
     let target = normalizeColumnWidth(column, requestedWidth);
     if (target === null || Math.abs(target - current) < 1) return layout;
-    const changes = new Map();
+    const changes = new Map(line.filter(cell => cell.shrunk && definitions.has(cell.id))
+        .map(cell => [cell.id, normalizeColumnWidth(definitions.get(cell.id), Math.floor(cell.width))]));
     if (target > current) {
         let needed = Math.max(0, target - current - freeSpace);
         // Prefer automatic neighbors; if they cannot make enough room, use the

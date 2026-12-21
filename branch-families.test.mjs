@@ -245,6 +245,24 @@ test('symbol preferences survive a legacy rename and malformed choices cannot in
     assert.ok(Object.values(chosen).every(id => Object.hasOwn(icons, id)));
 });
 
+test('unbranched chats get their own symbol, keep it when they branch, and never displace a parent', () => {
+    const single = (name, integrity) => ({ name, integrity, children: [] });
+    const a = parent('A', 'id-a'), solo = single('Solo', 'id-solo');
+    const chosen = assignSymbols([solo, a], { 'id:id-a': 'heart' });
+    assert.equal(chosen['id:id-a'], 'heart');
+    assert.ok(Object.hasOwn(icons, chosen['id:id-solo']));
+    assert.notEqual(chosen['id:id-solo'], 'heart');
+    assert.deepEqual(assignSymbols([a, solo], chosen), chosen);
+    solo.children.push(single('Solo fork'));
+    assert.equal(assignSymbols([a, solo], chosen)['id:id-solo'], chosen['id:id-solo']);
+    // A copy sharing a parent's id must not change the parent's saved key.
+    assert.equal(assignSymbols([a, single('Copy', 'id-a')], chosen)['id:id-a'], 'heart');
+    const many = assignSymbols([...Array.from({ length: 80 }, (_, i) => single(String(i))), parent('P')]);
+    const { 'name:P': symbol, ...others } = many;
+    assert.ok(Object.values(others).every(id => Object.hasOwn(icons, id)));
+    assert.equal(typeof symbol, 'string');
+});
+
 test('large folders keep distinct references after all single symbols are taken', () => {
     const chats = Array.from({ length: 110 }, (_, i) => parent(String(i)));
     const choices = assignSymbols(chats);

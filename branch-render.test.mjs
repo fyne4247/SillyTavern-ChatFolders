@@ -27,7 +27,7 @@ test('branch families work with the column controls, sorting, keyboard and pins'
             const saveSettingsDebounced = () => localStorage.setItem('settings', JSON.stringify(extension_settings));
             const world_info = {}, world_names = ['Book'];
             const accountStorage = localStorage;
-            export { settings, renderInto, buildFolders, characters, addSettingsUi, primeWelcome, takeWelcomeRead };
+            export { settings, renderInto, buildFolders, characters, addSettingsUi, primeWelcome, takeWelcomeRead, trackChat, revealLastChat };
             export function switchSidebar(name) {
                 window.testChat = name;
                 sidebarRoot = document.querySelector('aside');
@@ -47,8 +47,9 @@ test('branch families work with the column controls, sorting, keyboard and pins'
             const url = new URL(request.url());
             const send = (body, contentType = 'text/javascript') => route.fulfill({ body, contentType });
             if (url.pathname === '/') return send(`<style>
-                :root { --mainFontSize: 16px; --SmartThemeQuoteColor: gold; --SmartThemeBorderColor: grey; }
+                :root { --mainFontSize: 16px; --SmartThemeBodyColor: #222; --SmartThemeQuoteColor: gold; --SmartThemeBorderColor: grey; }
                 body { font-family: sans-serif; }
+                .fa-fw { display: inline-block; width: 1.25em; text-align: center; } /* Font Awesome's own size */
                 ${read('style.css')}
             </style><section id="extensions_settings2"></section><main class="chatfolders-root"></main>
             <aside class="chatfolders-root chatfolders-sidebar"></aside>`, 'text/html');
@@ -242,6 +243,75 @@ test('branch families work with the column controls, sorting, keyboard and pins'
             });
             assert.deepEqual(result, ['Custom title', [1], [2]]);
             assert.equal(requests, 2);
+        });
+        await t.test('leaving a chat opens, centers and highlights it once on the welcome screen', async () => {
+            await page.reload();
+            const state = await page.evaluate(async () => {
+                localStorage.clear();
+                document.querySelector('aside').remove();
+                const main = document.querySelector('main');
+                const scroller = document.createElement('div');
+                scroller.style.cssText = 'height: 400px; overflow-y: scroll';
+                main.replaceWith(scroller);
+                scroller.append(main);
+                const { renderInto, buildFolders, characters, trackChat, revealLastChat } = await import('/index.js');
+                const rows = Array.from({ length: 30 }, (_, i) => ({ file_name: 'Solo ' + i + '.jsonl', avatar: 'Test.png', chat_items: 40, last_mes: 900 - i }));
+                rows.splice(15, 0, ...['Main', 'Alternate', 'Nested'].map((name, i) => ({ file_name: name + '.jsonl', avatar: 'Test.png',
+                    chat_items: 25, last_mes: 885, chat_metadata: { main_chat: ['', 'Main', 'Alternate'][i] } })));
+                const show = () => { renderInto(main, buildFolders(rows, { characters })); revealLastChat(main); };
+                const look = () => {
+                    const row = main.querySelector('.chatFoldersCurrent');
+                    const at = row?.getBoundingClientRect(), view = scroller.getBoundingClientRect();
+                    return { name: row?.dataset.chatName, count: main.querySelectorAll('.chatFoldersCurrent').length, top: scroller.scrollTop,
+                        off: at && Math.round(at.top + at.height / 2 - view.top - view.height / 2) };
+                };
+                trackChat(); // page load without a chat
+                show();
+                const fresh = look();
+                window.testChat = 'Nested';
+                trackChat();
+                window.testChat = undefined;
+                trackChat();
+                show();
+                const left = look();
+                scroller.scrollTop = 0;
+                show();
+                return { fresh, left, again: look() };
+            });
+            assert.equal(state.fresh.name, undefined);
+            assert.equal(state.left.name, 'Nested');
+            assert.equal(state.left.count, 1);
+            assert.ok(Math.abs(state.left.off) <= 1, 'centered');
+            assert.equal(state.again.name, 'Nested');
+            assert.equal(state.again.top, 0, 'later refreshes leave the scroll position alone');
+        });
+        await t.test('top-level chats look alike and an open family is one aligned box', async () => {
+            const look = await page.evaluate(() => {
+                const row = name => document.querySelector(`main .chatFoldersChat[data-chat-name="${name}"]`);
+                const summary = document.querySelector('main .chatFoldersSummary');
+                const left = (node, query) => Math.round(node.querySelector(query).getBoundingClientRect().left);
+                const box = document.querySelector('main .chatFoldersFamily.open > .chatFoldersBranchBody');
+                const solo = row('Solo 1');
+                return {
+                    backgrounds: [getComputedStyle(solo).backgroundColor, getComputedStyle(summary).backgroundColor],
+                    symbols: [left(solo, '.chatFoldersSymbolButton'), left(summary, '.chatFoldersSymbolButton')],
+                    titles: [left(solo, '.chatFoldersChatLink'), left(summary, 'strong')],
+                    weights: [getComputedStyle(solo.querySelector('.chatFoldersChatLink')).fontWeight, getComputedStyle(row('Alternate').querySelector('.chatFoldersChatLink')).fontWeight],
+                    columns: ['lore', 'fork', 'messages', 'date'].map(id => [solo, summary, row('Main'), row('Nested')].map(node => Math.round(node.querySelector(`[data-cf-column="${id}"]`).getBoundingClientRect().left))),
+                    border: getComputedStyle(box).borderTopWidth,
+                };
+            });
+            assert.equal(look.backgrounds[0], look.backgrounds[1]);
+            assert.equal(look.symbols[0], look.symbols[1]);
+            assert.equal(look.titles[0], look.titles[1]);
+            assert.deepEqual(look.weights, ['700', '400']);
+            for (const lefts of look.columns) assert.ok(Math.max(...lefts) - Math.min(...lefts) <= 1, String(lefts));
+            assert.equal(look.border, '2px');
+            if (process.env.CF_SHOT) {
+                await page.addStyleTag({ content: ':root { --SmartThemeBodyColor: #dcc; --SmartThemeBorderColor: #46547a; --cobalt30a: #2a4a9a55; --white30a: #ffffff30 } body { background: #1b2136; color: #dcc } .fa-chevron-right::after { content: "›" }' });
+                await page.evaluate(() => { document.querySelector('main .chatFoldersCurrent').scrollIntoView({ block: 'center' }); });
+                await page.screenshot({ path: process.env.CF_SHOT });
+            }
         });
         assert.deepEqual(errors, []);
     } finally {

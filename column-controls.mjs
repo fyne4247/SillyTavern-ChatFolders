@@ -118,11 +118,18 @@ export function createColumnController({ settings, save }) {
             const row = heading.parentElement;
             const target = heading.getBoundingClientRect();
             const center = target.top + target.height / 2;
-            const line = [...row.children].filter(cell => !cell.hidden).map(cell => ({
-                id: cell.dataset.cfColumn, rect: cell.getBoundingClientRect(), style: getComputedStyle(cell),
+            const cells = [...row.children].filter(cell => !cell.hidden);
+            const rects = cells.map(cell => cell.getBoundingClientRect());
+            // Briefly turn shrinking off to find the cells squeezed to fit this row.
+            row.classList.add('chatFoldersMeasuring');
+            const preferred = cells.map(cell => cell.getBoundingClientRect().width);
+            row.classList.remove('chatFoldersMeasuring');
+            const line = cells.map((cell, index) => ({
+                id: cell.dataset.cfColumn, rect: rects[index], style: getComputedStyle(cell),
+                shrunk: preferred[index] > rects[index].width + 0.5,
             })).filter(({ rect }) => rect.top <= center + 1 && rect.bottom >= center - 1)
-                .map(({ id, rect, style }) => ({
-                    id, width: rect.width,
+                .map(({ id, rect, style, shrunk }) => ({
+                    id, width: rect.width, shrunk,
                     margin: id === 'actions' ? 0 : parseFloat(style.marginLeft) + parseFloat(style.marginRight),
                 }));
             const style = getComputedStyle(row);
@@ -170,10 +177,12 @@ export function createColumnController({ settings, save }) {
 
     function attachRow(row, surface, scope, cells, actions) {
         row.dataset.cfScope = scope;
+        const minimums = new Map(COLUMN_SCOPES[scope].columns.map(column => [column.id, column.min]));
         for (const [id, cell] of Object.entries(cells)) {
             cell.dataset.cfColumn = id;
             cell.classList.add('chatFoldersColumn');
             cell.style.setProperty('--cf-cell-width', `var(--cf-width-${scope}-${id}, var(--cf-default-${id}))`);
+            cell.style.setProperty('--cf-cell-min', `${minimums.get(id)}px`);
             if (id === 'name') cell.style.setProperty('--cf-cell-grow', `var(--cf-grow-${scope}-name, 1)`);
             row.append(cell);
         }
