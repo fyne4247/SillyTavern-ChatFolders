@@ -354,3 +354,18 @@ body.chatfolders-float-home .chatFoldersColumnControls > button { margin-inline-
     text-align: start; white-space: nowrap; min-height: 24px; cursor: pointer;
 }
 .chatFoldersChatLink:hover { color: var(--SmartThemeQuoteColor); text-decoration: underline; text-underline-offset: 2px; }
+
+.chatFoldersPreview {
+    display: flex; flex-direction: column; gap: 0.75em;
+    position: fixed; z-index: 100000; pointer-events: none;
+    width: min(28rem, 100vw - 16px); max-height: 60vh; overflow: hidden;
+    box-sizing: border-box; padding: 12px; border-radius: 8px;
+    background: var(--SmartThemeBlurTintColor, #20232d); backdrop-filter: blur(18px);
+    color: var(--SmartThemeBodyColor, white); border: 1px solid var(--SmartThemeBorderColor, grey);
+    box-shadow: 0 4px 16px #0005; white-space: pre-wrap; overflow-wrap: anywhere;
+    font-size: var(--mainFontSize); line-height: 1.4;
+}
+.chatFoldersPreview > div {
+    min-height: 0; overflow: hidden; display: -webkit-box;
+    -webkit-box-orient: vertical; -webkit-line-clamp: 9;
+}

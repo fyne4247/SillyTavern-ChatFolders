@@ -22,14 +22,22 @@ test('branch families work with the column controls, sorting, keyboard and pins'
             const extension_settings = JSON.parse(localStorage.getItem('settings')) ?? { chatFolders: { enabled: true } };
             const characters = [{ name: 'Test', avatar: 'Test.png' }];
             const getRequestHeaders = () => ({ 'Content-Type': 'application/json' });
-            const getCurrentChatId = () => null, getThumbnailUrl = () => 'data:,';
+            const this_chid = 0, SillyTavern = { getContext: () => ({}) };
+            const getCurrentChatId = () => window.testChat, getThumbnailUrl = () => 'data:,';
             const saveSettingsDebounced = () => localStorage.setItem('settings', JSON.stringify(extension_settings));
             const world_info = {}, world_names = ['Book'];
             const accountStorage = localStorage;
-            export { settings, renderInto, buildFolders, characters, addSettingsUi };
+            export { settings, renderInto, buildFolders, characters, addSettingsUi, primeWelcome, takeWelcomeRead };
+            export function switchSidebar(name) {
+                window.testChat = name;
+                sidebarRoot = document.querySelector('aside');
+                showSidebarSelection();
+            }
         `;
         const messages = Array.from({ length: 25 }, (_, i) => ({ mes: 'Message ' + i }));
+        messages[23].is_user = true;
         const parent = structuredClone(messages);
+        messages[16].mes = 'Different reply';
         parent[0].extra = { bookmark_link: 'Greeting' };
         parent[15].extra = { branches: ['Alternate'] };
         const data = { Main: parent, Alternate: messages, Nested: messages.slice(0, 13) };
@@ -90,6 +98,11 @@ test('branch families work with the column controls, sorting, keyboard and pins'
         await fork('Greeting').filter({ hasText: '#0' }).waitFor();
         assert.equal(await fork('Alternate').textContent(), '#15');
         assert.deepEqual(reads, ['Main']);
+        const book = chat('Alternate').locator('select');
+        assert.equal(await book.locator('option').count(), 1);
+        await book.focus();
+        assert.equal(await book.locator('option').count(), 3);
+        assert.equal(await book.inputValue(), 'Book');
         await chat('Alternate').locator('.chatFoldersChatLink').press('Space');
         await fork('Nested').filter({ hasText: '≈#12' }).waitFor();
         assert.deepEqual(reads, ['Main', 'Alternate', 'Nested']);
@@ -119,6 +132,15 @@ test('branch families work with the column controls, sorting, keyboard and pins'
         assert.deepEqual(await order(), ['Main', 'Alternate', 'Nested', 'Greeting', 'Solo']);
         assert.equal(await symbol(picker), updated);
         assert.equal(reads.length, 3);
+        const preview = page.getByRole('tooltip');
+        await chat('Alternate').locator('.chatFoldersCount').hover();
+        await preview.filter({ hasText: 'Message 24' }).waitFor();
+        assert.deepEqual(await preview.locator('div').allTextContents(), ['User #23\nMessage 23', 'AI #24\nMessage 24']);
+        await fork('Alternate').hover();
+        await preview.filter({ hasText: 'Different reply' }).waitFor();
+        assert.match(await preview.textContent(), /AI #16\nDifferent reply/);
+        await page.keyboard.press('Escape');
+        assert.equal(await preview.count(), 0);
         await chat('Main').locator('.chatFoldersPinAction').click();
         await page.locator('.chatFoldersPinned .chatFoldersHeader').click();
         assert.equal((await page.locator('.chatFoldersPinned .chatFoldersChat .chatFoldersCount').textContent()).trim(), '25');
@@ -205,6 +227,21 @@ test('branch families work with the column controls, sorting, keyboard and pins'
             await verify(false);
             await option.check();
             await verify(true);
+        });
+        await t.test('reuses the early welcome read once and highlights sidebar chats without a fetch', async () => {
+            let requests = 0;
+            await page.route('**/api/chats/recent', route => route.fulfill({ json: [++requests] }));
+            const result = await page.evaluate(async () => {
+                const { primeWelcome, takeWelcomeRead, switchSidebar } = await import('/index.js');
+                switchSidebar('Custom title');
+                const selected = document.querySelector('aside .chatFoldersCurrent')?.dataset.chatName;
+                primeWelcome();
+                switchSidebar(undefined);
+                primeWelcome();
+                return [selected, await takeWelcomeRead(), await takeWelcomeRead()];
+            });
+            assert.deepEqual(result, ['Custom title', [1], [2]]);
+            assert.equal(requests, 2);
         });
         assert.deepEqual(errors, []);
     } finally {

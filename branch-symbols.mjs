@@ -160,11 +160,11 @@ export function createBranchSymbols(settings, save) {
                 const detail = failed ? 'Could not read the chat. Reopen the branch to retry'
                     : fork === undefined ? 'Looking up the fork point' : fork === null ? 'Fork point unknown'
                     : fork.estimated ? 'Estimated from shared messages at #' + fork.index : 'Recorded at message #' + fork.index;
-                item.title = detail + '. Show parent (' + label + ') — ' + source.name;
+                item.setAttribute('aria-label', detail + '. Show parent (' + label + ') — ' + source.name);
             } else {
                 item.title = 'Change branch symbol (' + label + ') — ' + source.name;
+                item.setAttribute('aria-label', item.title);
             }
-            item.setAttribute('aria-label', item.title);
         };
         item.addEventListener('cf-symbol-change', refresh);
         item.addEventListener('click', event => {

@@ -14,6 +14,7 @@ import {
 } from '../../../world-info.js';
 import { branchTitle, buildFolders, CHAT_SORTS, FOLDER_SORTS, sortChatSiblings, sortFolders } from './grouping.js';
 import { createBranchSymbols } from './branch-symbols.mjs';
+import { attachPreview } from './chat-previews.mjs';
 import { createForkLoader } from './fork-points.mjs';
 import { createRowGestureCoordinator, syncBranchAriaExpanded } from './row-gestures.js';
 import { COLUMN_SCOPES } from './column-layout.mjs';
@@ -188,6 +189,24 @@ async function fetchChats() {
     } finally {
         clearTimeout(timeout);
     }
+}
+
+// SillyTavern awaits its own capped list before inserting the welcome panel.
+// Start our full list alongside it. Only the next panel can consume the read.
+let welcomeRead;
+function primeWelcome() {
+    welcomeRead = undefined;
+    if (!settings().enabled || getCurrentChatId() !== undefined) return;
+    const request = fetchChats();
+    welcomeRead = request;
+    const discard = () => { if (welcomeRead === request) welcomeRead = undefined; };
+    request.then(() => setTimeout(discard, 5000), discard);
+}
+
+function takeWelcomeRead() {
+    const request = welcomeRead;
+    welcomeRead = undefined;
+    return request ?? fetchChats();
 }
 
 const toMs = (ts) => { try { const m = timestampToMoment(ts); return m.isValid() ? m.valueOf() : NaN; } catch { return NaN; } };
@@ -494,8 +513,23 @@ function lorebookSelect(current, title, suggested, onPick, editTarget) {
     sel.title = title;
     sel.setAttribute('aria-label', `${title} for ${suggested}`);
     const add = (value, label) => sel.append(Object.assign(el('option', '', label), { value }));
-    for (const { value, label } of orderedLorebookOptions(current, world_names)) add(value, label);
-    sel.value = current || NONE;
+    // Most selects are never opened. Keep just the displayed choice until
+    // pointer or keyboard interaction, including after automatic linking.
+    const displayBook = book => {
+        sel.replaceChildren();
+        add(book || NONE, !book ? 'None' : world_names?.includes(book) ? book : book + ' (missing)');
+    };
+    displayBook(current);
+    sel.addEventListener('cf-book-update', event => displayBook(event.detail));
+    const populate = () => {
+        if (sel.options.length > 1) return;
+        const selected = sel.value;
+        sel.replaceChildren();
+        for (const { value, label } of orderedLorebookOptions(selected, world_names)) add(value, label);
+        sel.value = selected;
+    };
+    sel.addEventListener('pointerdown', populate);
+    sel.addEventListener('focus', populate);
     const openBtn = actionButton('fa-arrow-up-right-from-square', 'Open lorebook', async () => {
         if (sel.value && sel.value !== CREATE) openWorldInfoEditor(sel.value);
     });
@@ -899,6 +933,8 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
         ? lorebookSelect(chat.lorebook, 'Chat lorebook', chat.name, (n) => setChatLorebook(folder, chat, n), { folder, chat })
         : el('span');
     const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', chat.count, 'Messages');
+    const read = () => readForkChat(folder, chat);
+    attachPreview(messages, read);
     const date = el('small', 'chatFoldersDate', fmtDate(chat.ms));
     const actions = el('div', 'chatFoldersActions');
     const pinButton = actionButton('fa-thumbtack', 'Pin chat', () => togglePin(folder, chat));
@@ -911,7 +947,11 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
     const cells = { name, lore, messages, date };
     if (!flat) {
         cells.fork = el('span', 'chatFoldersFork');
-        if (parent) cells.fork.append(branchSymbols.button(folder, parent.chat, { chat, row: parent.row }));
+        if (parent) {
+            const reference = branchSymbols.button(folder, parent.chat, { chat, row: parent.row });
+            attachPreview(reference, read, () => readForkChat(folder, parent.chat));
+            cells.fork.append(reference);
+        }
     }
     columns.attachRow(row, surface, flat ? 'pinned' : 'chats', cells, actions);
     setPinMark(row, pinnedNow.has(row.dataset.pinKey));
@@ -1143,11 +1183,15 @@ function renderFolder(folder, expandedState, apis, surface) {
     const body = el('div', 'chatFoldersBody');
     const tree = el('div', 'chatFoldersTree');
     let sortMode = settings().chatSort;
-    const sortHead = sortHeaderRow('chats', sortMode, setSharedChatSort, surface, folderHasBranches(folder) ? allButton : null);
-    body.append(sortHead, tree);
+    let sortHead;
+    body.append(tree);
     let filled = false;
     let watcher;
     const fill = () => {
+        if (!sortHead) {
+            sortHead = sortHeaderRow('chats', sortMode, setSharedChatSort, surface, folderHasBranches(folder) ? allButton : null);
+            body.prepend(sortHead);
+        }
         const expanded = loadExpanded();
         if (filled) {
             for (const node of branchNodes(tree)) {
@@ -1165,8 +1209,8 @@ function renderFolder(folder, expandedState, apis, surface) {
     };
     const applyChatSort = (value) => {
         sortMode = CHAT_SORTS.includes(value) ? value : 'recent';
-        syncSortHeader(sortHead, sortMode);
         if (!filled) return;
+        syncSortHeader(sortHead, sortMode);
         fill();
         updateAllButton(box, allButton, folder);
         updateFloat();
@@ -1181,14 +1225,13 @@ function renderFolder(folder, expandedState, apis, surface) {
             saveExpanded(st);
         }
         updateAllButton(box, allButton, folder);
-        updateFloat();
+        if (box.isConnected) updateFloat();
     };
     const toggle = () => setOpen(!box.classList.contains('open'), true);
     head.addEventListener('click', toggle);
     identity.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
     box.append(head, body);
     setOpen(!!expandedState[folder.key], false);
-    updateAllButton(box, allButton, folder);
     apis.set(folder.key, { setOpen, applyChatSort, box, folder, dispose: () => watcher?.disconnect() });
     return box;
 }
@@ -1351,7 +1394,7 @@ function refreshLorebookSelects(root, folders) {
             const wrap = wrappers.get(JSON.stringify([folder.key, update.chatName]));
             const select = wrap?.querySelector('select');
             if (!select || select === document.activeElement || select.disabled) continue;
-            select.value = update.value || NONE;
+            select.dispatchEvent(new CustomEvent('cf-book-update', { detail: update.value || NONE }));
             wrap.querySelector('.chatFoldersAction')?.classList.toggle('chatFoldersHidden', !update.value);
         }
     }
@@ -1378,7 +1421,7 @@ function enhance(panel) {
             panelRoots.set(panel, root);
             panel.classList.add(ENHANCED);
         },
-        fetch: fetchChats,
+        fetch: takeWelcomeRead,
         build: (rows) => buildFolders(rows, { characters, groups, toMs }),
         isCurrent: current,
         render: (folders) => {
@@ -1441,6 +1484,25 @@ function hookSidebar() {
         void refreshSidebar();
     }).observe(bar, { attributes: true, attributeFilter: ['class'] });
     void refreshSidebar();
+}
+
+// Reflect a chat switch in the list already on screen while the server
+// refreshes counts, new chats and ordering. Avoid scrolling twice.
+function showSidebarSelection() {
+    if (!sidebarRoot?.isConnected || !folderApis.has(sidebarRoot)) return;
+    const apis = rootApis(sidebarRoot);
+    const current = currentChatRef();
+    const active = apis.get(current?.key);
+    const key = active ? pinKeyOf(pinOf(active.folder, current)) : null;
+    for (const row of sidebarRoot.querySelectorAll('.' + CURRENT_CHAT)) row.classList.remove(CURRENT_CHAT);
+    for (const api of apis.values()) api.box.classList.toggle(CURRENT_FOLDER, api === active);
+    if (!key) { sidebarRevealed = null; return; }
+    for (const row of sidebarRoot.querySelectorAll('.chatFoldersChat')) {
+        if (row.dataset.pinKey === key) row.classList.add(CURRENT_CHAT);
+    }
+    const pinned = apis.get(PIN_FOLDER_KEY);
+    if (pinned && pinnedNow.has(key)) pinned.box.classList.add(CURRENT_FOLDER);
+    revealCurrentChat(sidebarRoot);
 }
 
 function queueSidebarRefresh() {
@@ -1534,6 +1596,7 @@ function scrollToCurrent(row, current, center) {
 
 /** Rebuild every list on screen after a change made from one of them. */
 async function refreshLists() {
+    welcomeRead = undefined;
     await openWelcomeScreen({ force: true }); // does nothing while a chat is open
     await refreshSidebar();
 }
@@ -1556,6 +1619,7 @@ function scan() {
 }
 
 function disable() {
+    welcomeRead = undefined;
     rowGestures.dispose();
     for (const root of folderApis.keys()) forgetList(root);
     document.querySelectorAll('.' + ROOT_CLASS).forEach(n => n.remove());
@@ -1853,6 +1917,8 @@ function migrateStorageKeys() {
         }
         eventSource.on(event_types.APP_READY, scan);
         eventSource.makeFirst(event_types.CHAT_CHANGED, preserveRenamedBranchCopy);
+        eventSource.makeFirst(event_types.CHAT_CHANGED, primeWelcome);
+        eventSource.on(event_types.CHAT_CHANGED, showSidebarSelection);
         eventSource.makeLast(event_types.CHAT_RENAMED, onChatRenamed);
         eventSource.on(event_types.CHAT_RENAMED, renameLinkedMemoryBook);
         for (const type of [event_types.CHAT_CHANGED, event_types.CHAT_RENAMED, event_types.CHAT_DELETED, event_types.GROUP_CHAT_DELETED]) {

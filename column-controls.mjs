@@ -19,7 +19,20 @@ const dictionary = value => value && typeof value === 'object' && !Array.isArray
 export const columnSurface = root => root.classList.contains('chatfolders-sidebar') ? 'sidebar' : 'welcome';
 
 export function createColumnController({ settings, save }) {
-    const getLayout = (surface, scope) => normalizeColumnLayout(scope, surface, settings().columnLayouts?.[surface]?.[scope]);
+    const peer = { folders: 'chats', chats: 'folders' };
+    const widthKey = id => id === 'fork' ? 'threads' : id;
+    const savedLayout = (surface, scope) => normalizeColumnLayout(scope, surface, settings().columnLayouts?.[surface]?.[scope]);
+    function getLayout(surface, scope) {
+        const layout = savedLayout(surface, scope);
+        if (!peer[scope]) return layout;
+        // For legacy layouts prefer an explicit folder width, then a chat width.
+        const other = savedLayout(surface, peer[scope]);
+        for (const item of layout) {
+            const width = other.find(cell => widthKey(cell.id) === widthKey(item.id)).width;
+            item.width = scope === 'folders' ? item.width ?? width : width ?? item.width;
+        }
+        return layout;
+    }
     const roots = surface => document.querySelectorAll(`[data-cf-surface="${surface}"]`);
 
     function orderCells(row, layout) {
@@ -50,14 +63,22 @@ export function createColumnController({ settings, save }) {
         s.columnLayouts = dictionary(s.columnLayouts);
         s.columnLayouts[surface] = dictionary(s.columnLayouts[surface]);
         s.columnLayouts[surface][scope] = layout;
+        const linked = peer[scope];
+        if (linked) {
+            const widths = new Map(layout.map(item => [widthKey(item.id), item.width]));
+            s.columnLayouts[surface][linked] = savedLayout(surface, linked).map(item => ({
+                ...item, width: widths.get(widthKey(item.id)),
+            }));
+        }
         for (const root of roots(surface)) {
             applyWidths(root, scope, layout);
+            if (linked) applyWidths(root, linked, s.columnLayouts[surface][linked]);
             if (reorder) for (const row of root.querySelectorAll(`[data-cf-scope="${scope}"]`)) orderCells(row, layout);
             const panel = root.querySelector('.chatFoldersColumnPanel');
-            if (panel?.dataset.scope === scope) {
+            if (panel && (panel.dataset.scope === scope || panel.dataset.scope === linked)) {
                 if (reorder) panel.refreshColumns();
                 else for (const input of panel.querySelectorAll('input[data-width-for]')) {
-                    if (document.activeElement !== input) input.value = layout.find(item => item.id === input.dataset.widthFor).width ?? '';
+                    if (document.activeElement !== input) input.value = s.columnLayouts[surface][panel.dataset.scope].find(item => item.id === input.dataset.widthFor).width ?? '';
                 }
             }
         }
@@ -176,7 +197,7 @@ export function createColumnController({ settings, save }) {
         }
         const list = element('div', 'chatFoldersColumnList');
         const reset = button('Reset this list', 'Reset this list (order, visibility and widths)');
-        panel.append(scopeSelect, element('small', '', 'Show columns, move them up or down, or set widths in pixels (blank uses the automatic width).'), list, reset);
+        panel.append(scopeSelect, element('small', '', 'Folder and chat widths are shared, including Threads and Fork. Leave a width blank for automatic sizing.'), list, reset);
         container.append(toggle, panel);
         const render = () => {
             const scope = scopeSelect.value;

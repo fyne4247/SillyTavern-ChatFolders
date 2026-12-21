@@ -41,6 +41,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             const pinOf = (_folder, chat) => chat.name;
             const pinKeyOf = value => value;
             const currentChatRef = () => null;
+            const attachPreview = () => {};
             const CURRENT_CHAT = 'current';
             const pinnedNow = new Set();
             const setPinMark = () => {};
@@ -148,8 +149,14 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         await loreDivider.press('ArrowLeft');
         assert.ok(Math.abs((await loreDivider.boundingBox()).x - beforeKey.x + 10) < 2);
         await reset.click();
+        const chatHeader = welcome.locator('.chatFoldersSortRow[data-cf-scope="chats"]').first();
+        await chatHeader.getByRole('separator', { name: 'Resize Forked from' }).press('ArrowLeft');
+        const cellWidth = (row, id) => row.locator('[data-cf-column="' + id + '"]').evaluate(node => node.getBoundingClientRect().width);
+        assert.equal(await cellWidth(folderHeader, 'threads'), await cellWidth(chatHeader, 'fork'));
+        await reset.click();
         await width.fill('250');
         await width.press('Tab');
+        assert.equal(await cellWidth(chatHeader, 'lore'), 250);
         assert.equal(await folderHeader.locator('[data-cf-column="lore"]').evaluate(node => node.getBoundingClientRect().width), 250);
         assert.equal(await folderData.locator('[data-cf-column="lore"]').evaluate(node => node.getBoundingClientRect().width), 250);
         await panel.getByRole('button', { name: 'Move Lorebook up' }).click();

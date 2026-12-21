@@ -1,7 +1,7 @@
 // Definitions are shared by the column headings, layout controls and data rows.
 const NAME = { id: 'name', required: true, min: 144, max: 1200, sort: ['name-asc', 'name-desc', 'name-asc'] };
 const LORE = { id: 'lore', label: 'Lorebook', min: 112, max: 800, sort: ['lore-asc', 'lore-desc', 'lore-asc'] };
-const THREADS = { id: 'threads', label: 'Threads', compactLabel: 'Chats', min: 52, max: 240, sort: ['threads-asc', 'threads-desc', 'threads-desc'] };
+const THREADS = { id: 'threads', label: 'Threads', compactLabel: 'Chats', min: 72, max: 260, sort: ['threads-asc', 'threads-desc', 'threads-desc'] };
 const FORK = { id: 'fork', label: 'Forked from', compactLabel: 'Fork', min: 72, max: 260, sort: ['fork-asc', 'fork-desc', 'fork-asc'] };
 const MESSAGES = { id: 'messages', label: 'Messages', compactLabel: 'Msgs', min: 58, max: 240, sort: ['messages-asc', 'messages-desc', 'messages-desc'] };
 const DATE = { id: 'date', label: 'Last active', compactLabel: 'Active', min: 72, max: 360, sort: ['oldest', 'recent', 'recent'] };
