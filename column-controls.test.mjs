@@ -181,7 +181,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         await panel.getByRole('combobox', { name: 'List to customize' }).selectOption('pinned');
         await panel.getByRole('button', { name: 'Move Last active up' }).click();
         assert.deepEqual(await order(pinned), ['name', 'lore', 'date', 'messages', 'actions']);
-        assert.deepEqual(await order(branch), ['name', 'lore', 'messages', 'date', 'actions']);
+        assert.deepEqual(await order(branch), ['name', 'lore', 'fork', 'messages', 'date', 'actions']);
         const savedSorts = await page.evaluate(() => {
             const { folderSort, chatSort, pinnedSort } = fixture.getStore();
             return [folderSort, chatSort, pinnedSort];

@@ -12,7 +12,9 @@ import { openWelcomeScreen } from '../../../welcome-screen.js';
 import {
     createNewWorldInfo, deleteWorldInfo, updateWorldInfoList, openWorldInfoEditor, setWorldInfoButtonClass, world_info, world_names,
 } from '../../../world-info.js';
-import { buildFolders, CHAT_SORTS, FOLDER_SORTS, sortChatSiblings, sortFolders } from './grouping.js';
+import { branchTitle, buildFolders, CHAT_SORTS, FOLDER_SORTS, sortChatSiblings, sortFolders } from './grouping.js';
+import { createBranchSymbols } from './branch-symbols.mjs';
+import { createForkLoader } from './fork-points.mjs';
 import { createRowGestureCoordinator, syncBranchAriaExpanded } from './row-gestures.js';
 import { COLUMN_SCOPES } from './column-layout.mjs';
 import { columnSurface, createColumnController } from './column-controls.mjs';
@@ -51,6 +53,8 @@ const settings = () => {
 };
 
 const columns = createColumnController({ settings, save: saveSettingsDebounced });
+const branchSymbols = createBranchSymbols(settings, saveSettingsDebounced);
+const loadForks = createForkLoader(readForkChat);
 
 function syncSortButton(button, current) {
     const ascending = button.dataset.sortAscending;
@@ -62,8 +66,8 @@ function syncSortButton(button, current) {
     button.dataset.sortMode = mode;
     button.setAttribute('aria-pressed', String(active));
     const compact = button.dataset.sortCompactLabel;
-    const label = compact && !button.dataset.sortLabel.toLowerCase().includes(compact.toLowerCase())
-        ? `${button.dataset.sortLabel} (${compact})` : button.dataset.sortLabel;
+    const label = compact && !button.dataset.sortLabel.toLowerCase().split(/\s+/).includes(compact.toLowerCase())
+        ? `${button.dataset.sortLabel} / ${compact}` : button.dataset.sortLabel;
     button.setAttribute('aria-label', `Sort by ${label}${direction ? `, ${direction}` : ''}`);
     button.title = `Sort by ${button.dataset.sortLabel}${direction ? `, ${direction}` : ''}. Activate to ${active ? `sort ${mode === ascending ? 'descending' : 'ascending'}` : 'apply the default order'}.`;
     const arrow = button.querySelector('.chatFoldersSortArrow');
@@ -361,10 +365,20 @@ const mbLock = (avatar) => {
     return locks && Object.hasOwn(locks, avatar) ? locks[avatar] : null;
 };
 
-async function post(url, body) {
-    const res = await fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+async function post(url, body, signal) {
+    const res = await fetch(url, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body), signal });
     if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
     return res;
+}
+
+async function readForkChat(folder, chat) {
+    const current = currentChatRef();
+    if (current?.key === folder.key && current.name === chat.name) return SillyTavern.getContext().chat;
+    const signal = AbortSignal.timeout(15000);
+    const response = folder.kind === 'group'
+        ? await post('/api/chats/group/get', { id: chat.name }, signal)
+        : await post('/api/chats/get', { ch_name: folder.name, file_name: chat.name, avatar_url: folder.avatar }, signal);
+    return response.json();
 }
 
 /** Edit one character chat's header metadata. The open chat lives in browser memory, so edit it there. */
@@ -472,6 +486,7 @@ function lorebookSelect(current, title, suggested, onPick, editTarget) {
     wrap.append(Object.assign(el('i', 'fa-solid fa-book-atlas fa-xs'), { title }));
     const sel = el('select', 'text_pole chatFoldersLoreSelect');
     sel.title = title;
+    sel.setAttribute('aria-label', `${title} for ${suggested}`);
     const add = (value, label) => sel.append(Object.assign(el('option', '', label), { value }));
     for (const { value, label } of orderedLorebookOptions(current, world_names)) add(value, label);
     sel.value = current || NONE;
@@ -604,6 +619,9 @@ function togglePin(folder, chat) {
  * back ones removed). Runs after stock's handler: put back the pins as we last saw them, with the rename applied.
  */
 function onChatRenamed({ avatarId, groupId, oldFileName, newFileName } = {}) {
+    if (settings().enabled && oldFileName && newFileName) {
+        branchSymbols.rename(groupId ? 'g:' + groupId : 'c:' + avatarId, chatStem(oldFileName), chatStem(newFileName));
+    }
     if (!settings().enabled || !knownPins) return; // never read them this session: nothing to restore
     const state = { ...knownPins };
     const oldPin = { group: groupId ?? '', avatar: avatarId ?? '', file_name: oldFileName };
@@ -752,14 +770,18 @@ function branchNodes(box) {
 }
 
 function syncBranchCaret(node) {
-    const caret = node.querySelector(':scope > .chatFoldersChat .chatFoldersBranchCaret');
+    const row = node.firstElementChild;
+    const caret = row.querySelector('.chatFoldersBranchCaret');
     if (!caret) return;
     const open = node.classList.contains('open');
     const count = node.dataset.count || '';
     caret.title = open ? `Hide branches (${count})` : `Show branches (${count})`;
-    const row = node.querySelector(':scope > .chatFoldersChat');
-    if (row) {
-        syncBranchAriaExpanded(row, caret, open);
+    const toggle = row.querySelector('.chatFoldersSummaryToggle');
+    if (toggle) {
+        toggle.setAttribute('aria-expanded', String(open));
+        row.title = caret.title + ' — ' + node.dataset.chat;
+    } else {
+        syncBranchAriaExpanded(row.querySelector('.chatFoldersChatLink'), caret, open);
         row.title = `${row.dataset.chatName || ''}\n${row.dataset.chatDate || ''}\nClick the name or double-click to open chat; click elsewhere to ${open ? 'collapse' : 'expand'} branches. Press Space to toggle; Enter to open.`;
     }
 }
@@ -822,16 +844,17 @@ function updateAllButton(box, button, folder) {
     button.setAttribute('aria-expanded', String(open));
 }
 
-function renderChat(folder, chat, depth, flat = false, surface = 'welcome') {
-    const kids = flat ? [] : chat.children; // the Pinned folder lists chats flat, without their branches
+function renderChat(folder, chat, depth, flat = false, surface = 'welcome', parent = null) {
+    const original = !flat && !!chat.summary;
+    const kids = flat || original ? [] : chat.children;
     const row = el('div', 'chatFoldersChat');
     row.style.setProperty('--cf-depth', String(depth));
-    row.tabIndex = 0;
-    row.setAttribute('role', 'button');
+    row.tabIndex = -1;
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', chat.name);
     row.dataset.chatName = chat.name;
     row.dataset.chatDate = fmtLong(chat.ms);
     row.dataset.pinKey = pinKeyOf(pinOf(folder, chat));
-    if (kids.length) row.setAttribute('aria-expanded', 'false');
     row.title = kids.length
         ? `${chat.name}\n${fmtLong(chat.ms)}\nClick the name or double-click to open chat; click elsewhere to expand branches. Press Space to toggle; Enter to open.`
         : `${chat.name}\n${fmtLong(chat.ms)}\nClick or press Enter to open chat.`;
@@ -844,16 +867,20 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome') {
         caret.tabIndex = 0;
         caret.setAttribute('role', 'button');
         nameContent.append(caret);
-    } else if (!flat) {
+    } else if (!flat && !parent) {
         const spacer = el('span', 'chatFoldersBranchSpacer');
         spacer.setAttribute('aria-hidden', 'true');
         nameContent.append(spacer);
     }
-    if (depth > 0) nameContent.append(Object.assign(el('i', 'fa-solid fa-code-branch fa-xs'), { title: 'Branch / checkpoint' }));
+    if (parent) nameContent.classList.add('chatFoldersChild');
+    if (!flat && chat.children.length) nameContent.append(branchSymbols.button(folder, chat));
     if (flat) nameContent.append(pinnedAvatar(folder), el('strong', 'chatFoldersPinnedChar', folder.name), el('span', '', '–'));
     // The name always opens the chat, so a chat with branches doesn't need a double-click.
-    const link = el('a', 'chatFoldersChatLink', chat.name);
+    const label = original || parent ? branchTitle(folder.name, chat.name, original) : chat.name;
+    const link = el('button', 'chatFoldersChatLink', label);
+    link.type = 'button';
     link.title = `Open ${chat.name}`;
+    if (label !== chat.name) link.setAttribute('aria-description', chat.name);
     link.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -861,6 +888,7 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome') {
         if (event.detail <= 1) go();
     });
     nameContent.append(link);
+    if (original && label !== chat.name) nameContent.append(el('span', 'chatFoldersSummaryTitle', branchTitle(folder.name, chat.name)));
     const lore = folder.kind === 'character'
         ? lorebookSelect(chat.lorebook, 'Chat lorebook', chat.name, (n) => setChatLorebook(folder, chat, n), { folder, chat })
         : el('span');
@@ -874,7 +902,12 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome') {
         actionButton('fa-pen', 'Rename chat', () => renameChat(folder, chat)),
         actionButton('fa-trash-can', 'Delete chat', () => deleteChat(folder, chat)),
     );
-    columns.attachRow(row, surface, flat ? 'pinned' : 'chats', { name, lore, messages, date }, actions);
+    const cells = { name, lore, messages, date };
+    if (!flat) {
+        cells.fork = el('span', 'chatFoldersFork');
+        if (parent) cells.fork.append(branchSymbols.button(folder, parent.chat, { chat, row: parent.row }));
+    }
+    columns.attachRow(row, surface, flat ? 'pinned' : 'chats', cells, actions);
     setPinMark(row, pinnedNow.has(row.dataset.pinKey));
     const current = currentChatRef();
     row.classList.toggle(CURRENT_CHAT, current?.key === folder.key && current.name === chat.name);
@@ -896,7 +929,7 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome') {
         });
     });
     row.addEventListener('keydown', (event) => {
-        if (event.target !== row || isProtectedTarget(event.target)) return;
+        if (event.target !== row && event.target !== link) return;
         if (event.key === 'Enter') {
             event.preventDefault();
             rowGestures.cancel(row);
@@ -913,33 +946,106 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome') {
     return row;
 }
 
-function renderTree(folder, chats, depth, into, expanded = loadExpanded(), sortMode = 'recent', surface = 'welcome') {
-    for (const chat of sortChatSiblings(chats, sortMode)) {
+function renderSummary(folder, chat, node, surface) {
+    const { branches, count, ms } = chat.summary;
+    const row = el('div', 'chatFoldersSummary');
+    const name = el('div', 'chatFoldersSummaryName');
+    const caret = el('i', 'fa-solid fa-chevron-right fa-fw chatFoldersBranchCaret');
+    caret.setAttribute('aria-hidden', 'true');
+    const toggle = el('button', 'chatFoldersSummaryToggle');
+    toggle.type = 'button';
+    const label = branches === 1 ? '1 branch' : branches + ' branches';
+    toggle.append(el('strong', '', label));
+    if (branchTitle(folder.name, chat.name) === chat.name) toggle.append(el('span', 'chatFoldersSummaryTitle', chat.name));
+    else toggle.setAttribute('aria-description', chat.name);
+    name.append(caret, branchSymbols.button(folder, chat), toggle);
+    const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', count, 'All messages, including the original and shared history in each chat');
+    const date = el('small', 'chatFoldersDate', fmtDate(ms));
+    date.title = fmtLong(ms);
+    columns.attachRow(row, surface, 'chats', { name, lore: el('span'), fork: el('span'), messages, date }, el('span'));
+    row.addEventListener('click', event => {
+        if (event.detail > 1) return;
+        setBranchOpen(folder, chat, node, !node.classList.contains('open'));
+    });
+    return row;
+}
+
+// Wait until a fork reference is actually visible. Hidden columns and folded
+// trees need no chat reads. An explicit fork sort also needs the hidden values.
+function createForkWatcher(folder, sortMode) {
+    const byFork = sortMode.startsWith('fork-');
+    const jobs = new WeakMap();
+    const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) jobs.get(entry.target)?.();
+    }, { rootMargin: '200px 0px' });
+
+    function watch(parent, body, nodes) {
+        if (parent.children.every(chat => chat.fork !== undefined)) return;
+        const links = new Map([...nodes].map(([chat, node]) => [chat, node.firstElementChild.querySelector('.chatFoldersForkLink')]));
+        const targets = byFork ? [body] : [...links.values()];
+        const active = () => body.isConnected && !!body.closest('.chatFoldersFolder.open')
+            && !body.closest('.chatFoldersBranchNode:not(.open)') && (byFork || !targets[0].parentElement.hidden);
+        let busy = false;
+        const update = chat => links.get(chat).dispatchEvent(new Event('cf-symbol-change'));
+        const load = async () => {
+            if (busy || !active()) return;
+            busy = true;
+            try {
+                await loadForks(folder, parent, active, update);
+                if (!body.isConnected || parent.children.some(chat => chat.fork === undefined)) return;
+                for (const target of targets) observer.unobserve(target);
+                for (const chat of nodes.keys()) update(chat);
+                if (byFork) {
+                    const focused = body.contains(document.activeElement) && document.activeElement;
+                    for (const chat of sortChatSiblings(parent.children, sortMode)) body.append(nodes.get(chat));
+                    if (focused) focused.focus({ preventScroll: true });
+                }
+            } finally {
+                busy = false;
+            }
+        };
+        for (const target of targets) {
+            jobs.set(target, load);
+            observer.observe(target);
+        }
+    }
+    return { watch, disconnect: () => observer.disconnect() };
+}
+
+function renderTree(folder, chats, depth, into, expanded = loadExpanded(), sortMode = 'recent', surface = 'welcome', watcher, parent = null) {
+    const nodes = new Map();
+    for (const chat of sortChatSiblings(chats, sortMode, depth === 0)) {
         const node = el('div', 'chatFoldersBranchNode');
         node.dataset.chat = chat.name;
-        node.dataset.count = String(chat.children.length);
-        const row = renderChat(folder, chat, depth, false, surface);
-        node.append(row);
+        node.dataset.count = String(chat.summary?.branches ?? chat.children.length);
+        const row = renderChat(folder, chat, depth, false, surface, parent);
+        node.append(chat.summary ? renderSummary(folder, chat, node, surface) : row);
         if (chat.children.length) {
             const body = el('div', 'chatFoldersBranchBody');
-            renderTree(folder, chat.children, depth + 1, body, expanded, sortMode, surface);
+            if (chat.summary) body.append(row);
+            const children = renderTree(folder, chat.children, depth + 1, body, expanded, sortMode, surface, watcher, { chat, row });
             node.append(body);
             if (expanded[branchKey(folder, chat)]) node.classList.add('open');
-            const caret = row.querySelector('.chatFoldersBranchCaret');
-            const toggle = (event) => {
-                rowGestures.cancel(row);
-                event.stopPropagation();
-                event.preventDefault();
-                setBranchOpen(folder, chat, node, !node.classList.contains('open'));
-            };
-            caret.addEventListener('click', toggle);
-            caret.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter' || event.key === ' ') toggle(event);
-            });
+            if (!chat.summary) {
+                const caret = row.querySelector('.chatFoldersBranchCaret');
+                const toggle = (event) => {
+                    rowGestures.cancel(row);
+                    event.stopPropagation();
+                    event.preventDefault();
+                    setBranchOpen(folder, chat, node, !node.classList.contains('open'));
+                };
+                caret.addEventListener('click', toggle);
+                caret.addEventListener('keydown', (event) => {
+                    if (event.key === 'Enter' || event.key === ' ') toggle(event);
+                });
+            }
             syncBranchCaret(node);
+            watcher.watch(chat, body, children);
         }
         into.append(node);
+        nodes.set(chat, node);
     }
+    return nodes;
 }
 
 function folderAvatar(folder) {
@@ -952,13 +1058,13 @@ function folderAvatar(folder) {
         } else {
             const img = document.createElement('img');
             img.src = getThumbnailUrl('avatar', folder.avatar);
-            img.alt = folder.name;
+            img.alt = '';
             wrap.append(img);
             return wrap;
         }
     } catch { /* fall through */ }
     const img = document.createElement('img');
-    img.src = system_avatar; img.alt = folder.name;
+    img.src = system_avatar; img.alt = '';
     wrap.append(img);
     return wrap;
 }
@@ -967,8 +1073,6 @@ function renderFolder(folder, expandedState, apis, surface) {
     const box = el('div', 'chatFoldersFolder');
     box.classList.toggle(CURRENT_FOLDER, currentChatRef()?.key === folder.key);
     const head = el('div', 'chatFoldersHeader');
-    head.tabIndex = 0;
-    head.setAttribute('role', 'button');
     const caret = el('i', 'fa-solid fa-chevron-right fa-fw chatFoldersCaret');
     const allButton = el('button', 'chatFoldersAll');
     allButton.type = 'button';
@@ -993,7 +1097,7 @@ function renderFolder(folder, expandedState, apis, surface) {
         if (pins.has(folder.key)) pins.delete(folder.key); else pins.add(folder.key);
         settings().pinnedFolders = [...pins];
         saveSettingsDebounced();
-        for (const [host, items] of pinHosts) renderInto(host, items);
+        for (const [host, items] of [...pinHosts]) renderInto(host, items);
     });
     const folderPinned = !!settings().pinnedFolders?.includes(folder.key);
     folderPin.classList.add('chatFoldersPinAction');
@@ -1002,6 +1106,8 @@ function renderFolder(folder, expandedState, apis, surface) {
     folderPin.setAttribute('aria-pressed', String(folderPinned));
     const identity = el('div', 'chatFoldersFolderIdentity');
     identity.append(carets, folderAvatar(folder), info);
+    identity.tabIndex = 0;
+    identity.setAttribute('role', 'button');
     const actions = el('div', 'chatFoldersFolderActions');
     actions.append(folderPin);
     columns.attachRow(head, surface, 'folders', { name: identity, lore, threads, messages, date }, actions);
@@ -1030,22 +1136,35 @@ function renderFolder(folder, expandedState, apis, surface) {
     const sortHead = sortHeaderRow('chats', sortMode, setSharedChatSort, surface, folderHasBranches(folder) ? allButton : null);
     body.append(sortHead, tree);
     let filled = false;
+    let watcher;
+    const fill = () => {
+        const expanded = loadExpanded();
+        if (filled) {
+            for (const node of branchNodes(tree)) {
+                expanded[branchKey(folder, { name: node.dataset.chat })] = node.classList.contains('open');
+            }
+        }
+        watcher?.disconnect();
+        if (folderHasBranches(folder)) {
+            branchSymbols.prepare(folder);
+            watcher = createForkWatcher(folder, sortMode);
+        }
+        tree.replaceChildren();
+        renderTree(folder, folder.chats, 0, tree, expanded, sortMode, surface, watcher);
+        filled = true;
+    };
     const applyChatSort = (value) => {
         sortMode = CHAT_SORTS.includes(value) ? value : 'recent';
         syncSortHeader(sortHead, sortMode);
         if (!filled) return;
-        tree.replaceChildren();
-        renderTree(folder, sortChatSiblings(folder.chats, sortMode), 0, tree, undefined, sortMode, surface);
+        fill();
         updateAllButton(box, allButton, folder);
         updateFloat();
     };
     const setOpen = (open, persist) => {
         box.classList.toggle('open', open);
-        head.setAttribute('aria-expanded', String(open));
-        if (open && !filled) {
-            renderTree(folder, sortChatSiblings(folder.chats, sortMode), 0, tree, undefined, sortMode, surface);
-            filled = true;
-        }
+        identity.setAttribute('aria-expanded', String(open));
+        if (open && !filled) fill();
         if (persist) {
             const st = loadExpanded();
             if (open) st[folder.key] = 1; else delete st[folder.key];
@@ -1056,11 +1175,11 @@ function renderFolder(folder, expandedState, apis, surface) {
     };
     const toggle = () => setOpen(!box.classList.contains('open'), true);
     head.addEventListener('click', toggle);
-    head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+    identity.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
     box.append(head, body);
     setOpen(!!expandedState[folder.key], false);
     updateAllButton(box, allButton, folder);
-    apis.set(folder.key, { setOpen, applyChatSort, box, folder });
+    apis.set(folder.key, { setOpen, applyChatSort, box, folder, dispose: () => watcher?.disconnect() });
     return box;
 }
 
@@ -1068,7 +1187,7 @@ function pinnedAvatar(folder) {
     if (folder.kind === 'group') return Object.assign(el('i', 'fa-solid fa-user-group fa-xs chatFoldersPinnedAvatar'), { title: folder.name });
     const img = el('img', 'chatFoldersPinnedAvatar');
     img.src = getThumbnailUrl('avatar', folder.avatar);
-    img.alt = folder.name;
+    img.alt = '';
     return img;
 }
 
@@ -1170,9 +1289,15 @@ function orderedFolders(folders, mode) {
     return sortFolders(folders, mode, folderBook).sort((a, b) => Number(pins.has(b.key)) - Number(pins.has(a.key)));
 }
 
+function forgetList(root) {
+    for (const api of folderApis.get(root)?.values() ?? []) api.dispose?.();
+    folderApis.delete(root);
+    pinHosts.delete(root);
+}
+
 function renderInto(root, folders) {
     rowGestures.dispose();
-    for (const old of folderApis.keys()) if (!old.isConnected) folderApis.delete(old);
+    for (const old of folderApis.keys()) if (!old.isConnected || old === root) forgetList(old);
     const apis = new Map();
     folderApis.set(root, apis);
     const surface = columnSurface(root);
@@ -1315,6 +1440,7 @@ function queueSidebarRefresh() {
 
 function dropSidebar(bar) {
     sidebarRun++;
+    forgetList(sidebarRoot);
     sidebarRoot?.remove();
     sidebarRoot = null;
     sidebarRevealed = null;
@@ -1404,6 +1530,7 @@ async function refreshLists() {
 
 function scan() {
     hookSidebar();
+    for (const root of folderApis.keys()) if (!root.isConnected) forgetList(root);
     if (!document.querySelector('.' + ROOT_CLASS)) rowGestures.dispose();
     document.querySelectorAll('#chat .welcomePanel').forEach(p => {
         if (enhanced.has(p) && !panelRoots.get(p)?.isConnected) {
@@ -1420,7 +1547,7 @@ function scan() {
 
 function disable() {
     rowGestures.dispose();
-    folderApis.clear();
+    for (const root of folderApis.keys()) forgetList(root);
     document.querySelectorAll('.' + ROOT_CLASS).forEach(n => n.remove());
     document.getElementById(SIDEBAR_ID)?.classList.remove(SIDEBAR_ON);
     sidebarRoot = null;
@@ -1472,7 +1599,7 @@ function scrollAnchors() {
         const box = scrollBoxOf(root);
         if (!box) return [];
         const top = box.getBoundingClientRect().top;
-        const row = [...root.querySelectorAll('.chatFoldersHeader, .chatFoldersChat')]
+        const row = [...root.querySelectorAll('.chatFoldersHeader, .chatFoldersSummary, .chatFoldersChat')]
             .find(r => r.offsetParent && r.getBoundingClientRect().bottom > top);
         return row ? [{ box, row, at: row.getBoundingClientRect().top }] : [];
     });

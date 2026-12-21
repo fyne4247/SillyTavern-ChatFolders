@@ -8,6 +8,7 @@
     --cf-default-name: 12em;
     --cf-default-lore: 22em;
     --cf-default-threads: 6.4em;
+    --cf-default-fork: var(--cf-default-threads);
     --cf-default-messages: 8em;
     --cf-default-date: 7.8em;
     --cf-actions: 5.3em;
@@ -18,7 +19,7 @@
 
 .chatFoldersFolder { border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; overflow: hidden; }
 
-.chatFoldersHeader, .chatFoldersChat, .chatFoldersSortRow {
+.chatFoldersHeader, .chatFoldersChat, .chatFoldersSummary, .chatFoldersSortRow {
     display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px;
     padding: 0 var(--cf-pad); min-height: var(--cf-row);
 }
@@ -30,10 +31,9 @@
     min-width: 0; max-width: 100%; box-sizing: border-box;
 }
 .chatFoldersColumn[hidden] { display: none !important; }
-/* In the factory arrangement on wide lists, reserve the empty thread-count
-   track in chat rows so their lorebook, message and date columns align above. */
+/* Pinned rows stay flat. Reserve the space used by Threads / Forked from. */
 @container chatfolders (min-width: 1000px) {
-    .chatfolders-root:not(.chatfolders-sidebar) .chatFoldersDefaultOrder:is([data-cf-scope="chats"], [data-cf-scope="pinned"]) > [data-cf-column="lore"] {
+    .chatfolders-root:not(.chatfolders-sidebar) .chatFoldersDefaultOrder[data-cf-scope="pinned"] > [data-cf-column="lore"] {
         margin-inline-end: calc(var(--cf-default-threads) + 8px);
     }
 }
@@ -58,9 +58,86 @@
 .chatFoldersBranchBody > .chatFoldersBranchNode { border-top: 1px solid var(--SmartThemeBorderColor); }
 .chatFoldersBranchNode.open > .chatFoldersBranchBody { display: flex; }
 .chatFoldersBranchNode + .chatFoldersBranchNode { border-top: 1px solid var(--SmartThemeBorderColor); }
-.chatFoldersBranchNode.open > .chatFoldersChat .chatFoldersBranchCaret { transform: rotate(90deg); }
+.chatFoldersBranchNode.open > :is(.chatFoldersChat, .chatFoldersSummary) .chatFoldersBranchCaret { transform: rotate(90deg); }
 .chatFoldersBranchCaret { margin-right: 4px; }
 .chatFoldersBranchSpacer { display: inline-block; width: 1.25em; margin-right: 4px; }
+
+/* A summary expands the family. Only real rows have chat actions. */
+.chatFoldersSummary {
+    cursor: pointer; background: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, transparent);
+}
+.chatFoldersSummary:hover { background: color-mix(in srgb, var(--SmartThemeBodyColor) 13%, transparent); }
+.chatFoldersSummaryName, .chatFoldersSummaryToggle {
+    display: flex; gap: 3px; align-items: center; min-width: 0;
+}
+.chatFoldersSummaryName > i, .chatFoldersSummaryToggle > strong { flex: 0 0 auto; }
+.chatFoldersSummaryToggle, .chatFoldersSymbolButton, .chatFoldersForkLink {
+    border: 0; border-radius: 4px; padding: 0; font: inherit; color: inherit;
+    cursor: pointer; background: transparent; min-height: 24px;
+}
+.chatFoldersSummaryToggle { flex: 1; gap: 0.65em; white-space: nowrap; overflow: hidden; }
+.chatFoldersSummaryTitle {
+    overflow: hidden; text-overflow: ellipsis; opacity: 0.8; text-align: start; font-size: 0.93em;
+}
+.chatFoldersChatNameContent.chatFoldersChild {
+    padding-inline-start: min(calc(var(--cf-depth) * 3.5em - 0.9em), 35cqw);
+}
+.chatFoldersChatNameContent > .chatFoldersSummaryTitle { margin-inline-start: 0.4em; min-width: 0; }
+.chatFoldersChatNameContent:has(.chatFoldersSummaryTitle) > .chatFoldersChatLink { flex-shrink: 0; }
+.chatFoldersChild::before {
+    content: ''; flex: 0 0 0.65em; height: 0.75em; align-self: center;
+    margin-block-start: -0.65em; border: solid currentColor; opacity: 0.5;
+    border-width: 0 0 1px 1px; border-end-start-radius: 4px;
+}
+.chatFoldersChild:not(:has(.chatFoldersBranchCaret))::before { flex-basis: 1.75em; }
+.chatFoldersSymbolButton, .chatFoldersForkLink, .chatFoldersSymbol {
+    display: inline-flex; align-items: center; justify-content: center;
+}
+.chatFoldersSymbolButton { flex: 0 0 auto; min-width: 24px; }
+.chatFoldersSymbol { color: var(--SmartThemeQuoteColor); flex-shrink: 0; }
+.chatFoldersSymbol svg, .chatFoldersSymbolGrid svg {
+    display: block; width: 1.15em; height: 1.15em; fill: none;
+    stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.chatFoldersSymbol:has(svg + svg) svg { width: 0.93em; }
+.chatFoldersColumnHeading[data-cf-column="fork"] { container-type: inline-size; }
+@container (max-width: 8.8em) {
+    [data-cf-column="fork"] .chatFoldersSortText { display: none; }
+    [data-cf-column="fork"] .chatFoldersSortCompact { display: inline; }
+}
+.chatFoldersFork { display: flex; align-items: center; min-width: 0; }
+.chatFoldersForkLink {
+    gap: 0.3em; padding: 0 3px; text-align: start; font-variant-numeric: tabular-nums;
+    max-width: 100%; white-space: nowrap;
+}
+.chatFoldersForkLink > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chatFoldersSymbolButton:hover, .chatFoldersForkLink:hover {
+    background: color-mix(in srgb, var(--SmartThemeBodyColor) 10%, transparent);
+}
+.chatFoldersForkLink:hover > span:last-child { text-decoration: underline; text-underline-offset: 2px; }
+.chatFoldersChat.chatFoldersSource {
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor) 14%, transparent);
+    box-shadow: inset 3px 0 0 var(--SmartThemeQuoteColor);
+}
+.chatFoldersFolderIdentity:focus-visible, .chatFoldersChatLink:focus-visible, .chatFoldersSymbolButton:focus-visible,
+.chatFoldersForkLink:focus-visible, .chatFoldersSummaryToggle:focus-visible,
+.chatFoldersSymbolPicker button:focus-visible { outline: 2px solid var(--SmartThemeQuoteColor); outline-offset: -2px; }
+
+/* Use a native modal so the picker also works inside the narrow scrolling sidebar. */
+dialog.chatFoldersSymbolPicker {
+    box-sizing: border-box; margin: auto; padding: 1em; width: min(20em, 94vw); max-height: 90dvh; overflow: auto;
+    color: var(--SmartThemeBodyColor); background: var(--SmartThemeBlurTintColor);
+    backdrop-filter: blur(15px); border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 10px; font-size: var(--mainFontSize);
+}
+.chatFoldersSymbolPicker::backdrop { background: rgb(0 0 0 / 45%); }
+.chatFoldersSymbolName { margin-block-start: 0.25em; overflow-wrap: anywhere; font-size: 0.85em; opacity: 0.8; }
+.chatFoldersSymbolGrid {
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin: 1em 0;
+}
+.chatFoldersSymbolGrid button { padding: 0; min-height: 2.5em; min-width: 0; border-color: transparent; }
+.chatFoldersSymbolGrid button[aria-pressed="true"] { border-color: currentColor; color: var(--SmartThemeQuoteColor); }
+.chatFoldersPickerActions { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 .chatFoldersHeader .avatar { align-self: center; }
 .chatFoldersInfo { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
 .chatFoldersName { font-size: var(--mainFontSize); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -108,10 +185,10 @@
 /* Automatic widths adapt to available list space. Custom widths wrap with
    the same order and sizes in headings and rows, even in the sidebar. */
 @container chatfolders (max-width: 900px) {
-    .chatFoldersHeader, .chatFoldersChat, .chatFoldersSortRow { --cf-default-lore: 16em; }
+    .chatFoldersHeader, .chatFoldersChat, .chatFoldersSummary, .chatFoldersSortRow { --cf-default-lore: 16em; }
 }
 @container chatfolders (max-width: 700px) {
-    .chatFoldersHeader, .chatFoldersChat, .chatFoldersSortRow {
+    .chatFoldersHeader, .chatFoldersChat, .chatFoldersSummary, .chatFoldersSortRow {
         --cf-default-name: 100%; --cf-default-lore: 12em;
         --cf-default-threads: 5.4em; --cf-default-messages: 5.4em; --cf-default-date: 6.8em;
         --cf-pad: 6px;
@@ -256,7 +333,7 @@ body.chatfolders-float-home .chatFoldersColumnControls > button { margin-inline-
     margin-top: 1.5em; padding: 2px; gap: 2px;
 }
 .chatfolders-root.chatfolders-sidebar > * { flex-shrink: 0; }
-.chatfolders-root.chatfolders-sidebar :is(.chatFoldersHeader, .chatFoldersChat, .chatFoldersSortRow) {
+.chatfolders-root.chatfolders-sidebar :is(.chatFoldersHeader, .chatFoldersChat, .chatFoldersSummary, .chatFoldersSortRow) {
     --cf-default-name: 100%; --cf-default-lore: 12em;
     --cf-default-threads: 5.4em; --cf-default-messages: 5.4em; --cf-default-date: 6.8em;
     --cf-pad: 6px;
@@ -271,5 +348,8 @@ body.chatfolders-float-home .chatFoldersColumnControls > button { margin-inline-
 .chatFoldersCurrentFolder > .chatFoldersHeader { background-color: var(--cobalt30a); }
 .chatFoldersChat.chatFoldersCurrent { background-color: var(--cobalt30a); box-shadow: inset 3px 0 0 var(--SmartThemeQuoteColor); }
 /* chat names open the chat (rows with branches toggle them everywhere else) */
-.chatFoldersChatLink { color: inherit; text-decoration: none; cursor: pointer; }
+.chatFoldersChatLink {
+    font: inherit; color: inherit; background: transparent; border: 0; padding: 0;
+    text-align: start; white-space: nowrap; min-height: 24px; cursor: pointer;
+}
 .chatFoldersChatLink:hover { color: var(--SmartThemeQuoteColor); text-decoration: underline; text-underline-offset: 2px; }

@@ -2,12 +2,13 @@
 const NAME = { id: 'name', required: true, min: 144, max: 1200, sort: ['name-asc', 'name-desc', 'name-asc'] };
 const LORE = { id: 'lore', label: 'Lorebook', min: 112, max: 800, sort: ['lore-asc', 'lore-desc', 'lore-asc'] };
 const THREADS = { id: 'threads', label: 'Threads', compactLabel: 'Chats', min: 52, max: 240, sort: ['threads-asc', 'threads-desc', 'threads-desc'] };
+const FORK = { id: 'fork', label: 'Forked from', compactLabel: 'Fork', min: 72, max: 260, sort: ['fork-asc', 'fork-desc', 'fork-asc'] };
 const MESSAGES = { id: 'messages', label: 'Messages', compactLabel: 'Msgs', min: 58, max: 240, sort: ['messages-asc', 'messages-desc', 'messages-desc'] };
 const DATE = { id: 'date', label: 'Last active', compactLabel: 'Active', min: 72, max: 360, sort: ['oldest', 'recent', 'recent'] };
 
 export const COLUMN_SCOPES = {
     folders: { label: 'Folders', columns: [{ ...NAME, label: 'Character' }, LORE, THREADS, MESSAGES, DATE] },
-    chats: { label: 'Branches and chats', columns: [{ ...NAME, label: 'Branch' }, LORE, MESSAGES, DATE] },
+    chats: { label: 'Branches and chats', columns: [{ ...NAME, label: 'Branch' }, LORE, FORK, MESSAGES, DATE] },
     pinned: { label: 'Pinned conversations', columns: [{ ...NAME, label: 'Character' }, LORE, MESSAGES, DATE] },
 };
 
@@ -16,8 +17,7 @@ export function normalizeColumnWidth(column, width) {
     return Math.round(Math.min(column.max, Math.max(column.min, width)));
 }
 
-// Older settings may have no layout; partial or outdated layouts get new columns
-// in their default order after the saved ones. Identity is always available.
+// Keep older layouts intact and put the new fork reference beside Messages.
 export function normalizeColumnLayout(scope, surface, saved) {
     const definitions = COLUMN_SCOPES[scope].columns;
     const known = new Map(definitions.map(column => [column.id, column]));
@@ -34,6 +34,7 @@ export function normalizeColumnLayout(scope, surface, saved) {
     if (Array.isArray(saved)) {
         for (const preference of saved) {
             const column = known.get(preference?.id);
+            if (column === MESSAGES && known.has('fork') && !saved.some(item => item?.id === 'fork')) use(FORK);
             if (column) use(column, preference);
         }
     }
