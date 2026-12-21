@@ -155,8 +155,10 @@ export function createBranchSymbols(settings, save) {
             const label = describe(symbol);
             if (reference) {
                 const fork = target.chat.fork;
-                number.textContent = fork === undefined ? '…' : fork === null ? '?' : (fork.estimated ? '≈#' : '#') + fork.index;
-                const detail = fork === undefined ? 'Looking up the fork point' : fork === null ? 'Fork point unknown'
+                const failed = fork === undefined && target.chat.forkReadFailed;
+                number.textContent = failed || fork === null ? '?' : fork === undefined ? '…' : (fork.estimated ? '≈#' : '#') + fork.index;
+                const detail = failed ? 'Could not read the chat. Reopen the branch to retry'
+                    : fork === undefined ? 'Looking up the fork point' : fork === null ? 'Fork point unknown'
                     : fork.estimated ? 'Estimated from shared messages at #' + fork.index : 'Recorded at message #' + fork.index;
                 item.title = detail + '. Show parent (' + label + ') — ' + source.name;
             } else {

@@ -56,12 +56,18 @@ export function createForkLoader(read, limit = 3) {
     function messages(folder, chat) {
         if (nested.has(chat)) return nested.get(chat);
         if (!pending.has(chat)) {
-            const request = Promise.resolve().then(() => read(folder, chat)).then(messagesOf)
-                .catch(() => []).finally(() => pending.delete(chat));
+            // An empty array is a successful read. Keep failures distinguishable
+            // so the next time the family becomes visible it can try again.
+            const request = Promise.resolve().then(() => read(folder, chat))
+                .then(data => Array.isArray(data) ? messagesOf(data) : null)
+                .catch(() => null).finally(() => pending.delete(chat));
             pending.set(chat, request);
             if (chat.mainChat && chat.children.length) {
                 if (nested.size === limit) nested.delete(nested.keys().next().value);
                 nested.set(chat, request);
+                request.then(result => {
+                    if (result === null && nested.get(chat) === request) nested.delete(chat);
+                });
             }
         }
         return pending.get(chat);
@@ -71,12 +77,20 @@ export function createForkLoader(read, limit = 3) {
         const unresolved = parent.children.filter(chat => chat.fork === undefined);
         if (!unresolved.length || !active()) return;
         const history = await messages(folder, parent);
-        const links = recordedForks(history);
+        const links = recordedForks(history ?? []);
         for (const chat of unresolved) {
             if (!active()) return;
-            if (links.has(chat.name)) chat.fork = links.get(chat.name);
-            else if (history.length) chat.fork = estimateFork(history, await messages(folder, chat));
-            else chat.fork = null;
+            let fork;
+            if (links.has(chat.name)) fork = links.get(chat.name);
+            else if (history?.length) {
+                const child = await messages(folder, chat);
+                if (child !== null) fork = estimateFork(history, child);
+            } else if (history !== null) fork = null;
+            // Another view may have resolved this fork while we were reading.
+            if (chat.fork === undefined) {
+                chat.forkReadFailed = fork === undefined;
+                chat.fork = fork;
+            }
             if (active()) update(chat);
         }
     }

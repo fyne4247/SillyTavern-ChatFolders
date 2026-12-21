@@ -998,8 +998,12 @@ function createForkWatcher(folder, sortMode) {
             busy = true;
             try {
                 await loadForks(folder, parent, active, update);
-                if (!body.isConnected || parent.children.some(chat => chat.fork === undefined)) return;
-                for (const target of targets) observer.unobserve(target);
+                if (!active()) return;
+                // Sort known forks immediately. Keep watching failed reads so
+                // opening the family again can retry without rebuilding the list.
+                if (parent.children.every(chat => chat.fork !== undefined)) {
+                    for (const target of targets) observer.unobserve(target);
+                }
                 for (const chat of nodes.keys()) update(chat);
                 if (byFork) {
                     const focused = body.contains(document.activeElement) && document.activeElement;

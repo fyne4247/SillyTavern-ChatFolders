@@ -33,6 +33,7 @@ test('branch families work with the column controls, sorting, keyboard and pins'
         parent[0].extra = { bookmark_link: 'Greeting' };
         parent[15].extra = { branches: ['Alternate'] };
         const data = { Main: parent, Alternate: messages, Nested: messages.slice(0, 13) };
+        const failOnce = new Set();
         await page.route('**/*', route => {
             const request = route.request();
             const url = new URL(request.url());
@@ -47,6 +48,7 @@ test('branch families work with the column controls, sorting, keyboard and pins'
             if (url.pathname === '/api/chats/get') {
                 const name = request.postDataJSON().file_name;
                 reads.push(name);
+                if (failOnce.delete(name)) return route.fulfill({ status: 503, body: '' });
                 return route.fulfill({ json: [{ chat_metadata: {} }, ...data[name]] });
             }
             if (/^\/(vendor\/lucide\/)?[\w-]+\.m?js$/.test(url.pathname)) return send(read('.' + url.pathname));
@@ -99,6 +101,9 @@ test('branch families work with the column controls, sorting, keyboard and pins'
         const before = await symbol(picker);
         await picker.press('Enter');
         await page.getByRole('button', { name: 'Pick at random' }).click();
+        // The dialog's close event restores focus on the next browser frame.
+        await page.locator('.chatFoldersSymbolPicker').waitFor({ state: 'detached' });
+        assert.equal(await picker.evaluate(button => button === document.activeElement), true);
         const updated = await symbol(picker);
         assert.notEqual(updated, before);
         assert.equal(await symbol(fork('Greeting')), updated);
@@ -120,6 +125,44 @@ test('branch families work with the column controls, sorting, keyboard and pins'
         assert.equal(await page.locator('.chatFoldersPinned .chatFoldersSummary').count(), 0);
         await toggle.press('Enter');
         assert.equal(await chat('Main').isVisible(), false);
+        await t.test('reopening retries failed parent and child reads while sorting available forks', async () => {
+            await page.reload();
+            reads.length = 0;
+            failOnce.add('Main');
+            failOnce.add('Retry');
+            data.Retry = messages.slice(0, 8);
+            await page.evaluate(async () => {
+                localStorage.clear();
+                const { renderInto, buildFolders, characters, settings } = await import('/index.js');
+                settings().chatSort = 'fork-asc';
+                const rows = ['Main', 'Greeting', 'Alternate', 'Retry'].map((name, i) => ({
+                    file_name: name + '.jsonl', avatar: 'Test.png', chat_items: 25, last_mes: 100 + i,
+                    chat_metadata: { main_chat: i ? 'Main' : '' },
+                }));
+                localStorage.setItem('SillyTavern-ChatFolders.expanded', JSON.stringify({ 'c:Test.png': 1 }));
+                renderInto(document.querySelector('main'), buildFolders(rows, { characters }));
+            });
+            const reopen = async () => {
+                await toggle.press('Space');
+                await chat('Main').waitFor({ state: 'hidden' });
+                await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+                await toggle.press('Space');
+            };
+            await toggle.press('Space');
+            await fork('Greeting').filter({ hasText: '?' }).waitFor();
+            assert.match(await fork('Greeting').getAttribute('aria-label'), /retry/i);
+            assert.deepEqual(reads, ['Main']);
+            await reopen();
+            await fork('Greeting').filter({ hasText: '#0' }).waitFor();
+            await fork('Retry').filter({ hasText: '?' }).waitFor();
+            assert.equal(await fork('Alternate').textContent(), '#15');
+            assert.deepEqual(await order(), ['Main', 'Greeting', 'Alternate', 'Retry']);
+            assert.deepEqual(reads, ['Main', 'Main', 'Retry']);
+            await reopen();
+            await fork('Retry').filter({ hasText: '≈#7' }).waitFor();
+            assert.deepEqual(await order(), ['Main', 'Greeting', 'Retry', 'Alternate']);
+            assert.deepEqual(reads, ['Main', 'Main', 'Retry', 'Main', 'Retry']);
+        });
         await t.test('automatic titles switch in both lists and the preference survives reload', async () => {
             const original = 'Test - 2026-12-20@18h05m02s213ms';
             const branch = original + ' - Branch #2';

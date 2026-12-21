@@ -55,7 +55,7 @@ In **Forked from** (shown as **Fork** in narrow columns), the symbol identifies 
 |---|---|
 | `#15` | SillyTavern recorded a branch or checkpoint link on message 15. The greeting is `#0`. |
 | `≈#15` | The last shared message appears to be 15. Edits, swipes or truncation can change this estimate. |
-| `?` | No reliable point was found, or a chat could not be read. |
+| `?` | No reliable point was found, or a chat could not be read. Hover to see why. Reopen the branch to retry a failed read. |
 
 Chat Folders uses SillyTavern’s parent links to group chats. It reads the relevant chats on demand when fork references come into view or you sort by fork. It checks the parent for a recorded link before comparing messages with the child. The lookup does not write to chat files or save message text in settings. TimelinesPlus is optional.
 

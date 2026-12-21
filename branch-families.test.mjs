@@ -112,7 +112,7 @@ test('lazy reader prefers direct links, reads missing children only, and caches 
         log.push(chat.name);
         if (chat.name === 'Root') return [{ chat_metadata: {} }, ...messages, line('End', { branches: ['Linked'] })];
         if (chat.name === 'Inferred') return messages.slice(0, 16);
-        throw new Error('Unreadable');
+        return []; // A successful read without any shared messages.
     });
     const run = active => lookup({}, parent, () => active, () => {});
     await run(false);
@@ -122,6 +122,68 @@ test('lazy reader prefers direct links, reads missing children only, and caches 
     assert.deepEqual(log, ['Root', 'Inferred', 'Missing']);
     assert.deepEqual(parent.children.map(c => c.fork), [{ index: 20, estimated: false }, { index: 15, estimated: true }, null]);
     assert.doesNotMatch(JSON.stringify(parent), /Message|Hello/);
+});
+
+test('a parent read failure retries on the next view and still prefers the recorded fork', async () => {
+    const child = { name: 'Linked' };
+    const parent = { name: 'Root', children: [child] };
+    let reads = 0;
+    const lookup = createForkLoader(async (_folder, chat) => {
+        assert.equal(chat, parent);
+        if (++reads === 1) throw new Error('Timeout');
+        return [line('Hello', { branches: ['Linked'] })];
+    });
+    const run = () => lookup({}, parent, () => true, () => {});
+    await run();
+    assert.equal(child.fork, undefined);
+    assert.equal(child.forkReadFailed, true);
+    await run();
+    await run();
+    assert.equal(reads, 2);
+    assert.deepEqual(child.fork, { index: 0, estimated: false });
+    assert.ok(!child.forkReadFailed);
+});
+
+test('a failed child read leaves known and genuinely unknown sibling results cached', async () => {
+    const [known, missing, retry] = ['Known', 'Unknown', 'Retry'].map(name => ({ name }));
+    const parent = { name: 'Root', children: [known, missing, retry] };
+    const log = [];
+    let recovered = false;
+    const lookup = createForkLoader(async (_folder, chat) => {
+        log.push(chat.name);
+        if (chat === parent) return messages;
+        if (chat === known) return messages.slice(0, 2);
+        if (chat === missing) return [line('Different')];
+        if (!recovered) throw new Error('Temporarily unavailable');
+        return messages.slice(0, 4);
+    });
+    const run = () => lookup({}, parent, () => true, () => {});
+    await run();
+    assert.equal(missing.fork, null);
+    assert.equal(retry.fork, undefined);
+    assert.equal(retry.forkReadFailed, true);
+    recovered = true;
+    await run();
+    await run();
+    assert.deepEqual(log, ['Root', 'Known', 'Unknown', 'Retry', 'Root', 'Retry']);
+    assert.deepEqual(retry.fork, { index: 3, estimated: true });
+    assert.ok(!retry.forkReadFailed);
+    assert.doesNotMatch(JSON.stringify(parent), /Message|Different/);
+});
+
+test('a malformed nested read is released even while another lookup is queued', async () => {
+    const nested = { name: 'Nested', mainChat: 'Root', children: [{ name: 'Leaf' }] };
+    const root = { name: 'Root', children: [nested] };
+    let nestedReads = 0;
+    const lookup = createForkLoader(async (_folder, chat) => {
+        if (chat === nested && ++nestedReads === 1) return { error: true };
+        return messages;
+    }, 1);
+    const run = parent => lookup({}, parent, () => true, () => {});
+    await Promise.all([run(root), run(nested)]);
+    assert.equal(nestedReads, 2);
+    assert.equal(nested.fork, undefined);
+    assert.deepEqual(nested.children[0].fork, { index: 19, estimated: true });
 });
 
 test('fork requests are bounded and closing a family skips remaining reads', async () => {
