@@ -8,7 +8,6 @@
     --cf-default-name: 12em;
     --cf-default-lore: 22em;
     --cf-default-threads: 6.4em;
-    --cf-default-fork: var(--cf-default-threads);
     --cf-default-messages: 8em;
     --cf-default-date: 7.8em;
     --cf-actions: 5.3em;
@@ -20,6 +19,8 @@
 .chatFoldersFolder { border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px; overflow: hidden; }
 
 .chatFoldersHeader, .chatFoldersChat, .chatFoldersSummary, .chatFoldersSortRow {
+    /* Resolve the fork width on the row where narrow lists override Threads. */
+    --cf-default-fork: var(--cf-default-threads);
     display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px;
     padding: 0 var(--cf-pad); min-height: var(--cf-row);
 }
