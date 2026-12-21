@@ -4,16 +4,17 @@ A SillyTavern extension that turns the Recent Chats list on the welcome screen i
 
 Built for long-running roleplays with lots of branches and checkpoints, where the flat recent list stops being useful.
 
-![SillyTavern’s Recent Chats with pinned conversations, nested branches in Simba’s folder, lorebook menus, and a group folder](docs/images/chat-folders.png)
+![Recent Chats showing pinned conversations and two expanded folders. Matching symbols in the Fork column link nested chats to their parents.](docs/images/chat-folders.png)
 
 ## Features
 
 - **One folder per character or group**, showing its chat count, message count and last activity.
-- **Branches and checkpoints nest** under the chat they were made from, as deep as they go.
+- **A summary for each branched chat** shows the number of branches and checkpoints at every depth, the total messages across all copies, and the latest activity. Expand it to see the original and its branches.
+- **Forked from** shows the direct parent’s symbol and the SillyTavern message number, even when sorting puts other rows between the two chats.
 - **Pinned conversations** folder at the top. It uses SillyTavern's own pins, so pins carry over if you turn the extension off. Pinned chats also stay in their normal folder.
 - **Sort by clicking the column headers**, for folders and for the chats inside them:
   - Folders: Character, Lorebook, Threads, Messages, Last active
-  - Chats: Branch (name), Lorebook, Messages, Last active
+  - Chats: Branch (name), Lorebook, Forked from, Messages, Last active
   - Lorebook sorts A–Z or Z–A with "None" last, then by name, so characters from the same world end up together
   - The chat sort is shared by every folder
 - **Customizable columns** with adjustable widths, visibility and order separately for folders, chats and pinned conversations. The Chat Top Bar sidebar has its own saved layouts.
@@ -33,13 +34,30 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
 ## Usage
 
 - Click a **folder** to open or close it.
-- Click a **chat's name** to open it. Clicking elsewhere on a chat with branches opens or closes its branches; a **double-click** anywhere on the row also opens the chat. With the keyboard, Space toggles and Enter opens.
+- Click a **branch summary** to expand it. The original chat comes first. Each real chat keeps its own lorebook, pin, rename and delete controls. Automatic titles are shortened by default. Hover over a name to see the full filename.
+- Click a **chat's name** to open it. On a nested parent, click the chevron or the rest of the row to toggle its branches. A double-click on the row opens the chat. With the chat name focused, Space toggles and Enter opens.
 - Click a **column header** to sort by it; click again to reverse.
 - Click **Columns** above the folder list (or in the Chat Top Bar sidebar). Choose the list you want to customize. Check or uncheck columns, use the up/down buttons to reorder them, and enter widths in pixels. Leave a width blank for automatic sizing. Names and row actions always stay available.
 - Drag the small divider next to a column heading to resize it. Nearby columns may adjust to keep the row fitted as you drag. With the divider focused, Left/Right adjust its width and Home restores automatic sizing. Double-clicking a divider also restores its automatic width.
 - Column preferences are saved automatically. **Reset this list** restores its original order, visibility and automatic widths, including the sidebar's compact defaults. Narrow lists wrap columns to fit.
 - Use the **thumbtack** on a chat to pin or unpin it.
 - Drag the **floating folder button** to move it; click it to expand or collapse everything.
+
+## Reading a branch family
+
+**3 branches** means the original plus three descendants. For chats with 77, 89, 45 and 17 messages, the summary shows **228 messages**. Shared history is counted in each chat. The summary uses the latest activity of all four. Pinned conversations stay flat and show each chat’s own totals.
+
+Chat Folders assigns a symbol to each parent when you open its folder. Click the symbol on a summary or beside a chat name to choose another or use **Pick at random**. Choices are saved in your SillyTavern settings and stay with the parent as you sort. Symbols already used in that folder are reserved.
+
+In **Forked from** (shown as **Fork** in narrow columns), the symbol identifies the direct parent. Click the reference to highlight that row without opening the chat. Sort by the column to order siblings by their split points, keeping descendants together and unknown points last. The top level stays ordered by recent activity when sorting by fork.
+
+| Example | Meaning |
+|---|---|
+| `#15` | SillyTavern recorded a branch or checkpoint link on message 15. The greeting is `#0`. |
+| `≈#15` | The last shared message appears to be 15. Edits, swipes or truncation can change this estimate. |
+| `?` | No reliable point was found, or a chat could not be read. Hover to see why. Reopen the branch to retry a failed read. |
+
+Chat Folders uses SillyTavern’s parent links to group chats. It reads the relevant chats on demand when fork references come into view or you sort by fork. It checks the parent for a recorded link before comparing messages with the child. The lookup does not write to chat files or save message text in settings. TimelinesPlus is optional.
 
 ## Settings
 
@@ -49,6 +67,7 @@ In **Extensions → Chat Folders**:
 |---|---|---|
 | Enable Chat Folders | On | Off brings back SillyTavern's normal list |
 | Enable Pinned Folder | On | Hide the Pinned folder (pins themselves are kept) |
+| Shorten automatic chat titles | On | Show shorter labels for SillyTavern’s timestamped titles in branch trees. Turn this off to show the full titles in Recent Chats and the sidebar. Custom titles and filenames stay unchanged. |
 | Enable Expand All Button | On | Hide the floating button |
 | Reset Position | | Puts the floating button back in the corner of the list |
 | Sidebar override | On | Chat Top Bar only: show the folders in its sidebar |
@@ -87,8 +106,10 @@ Auto-linking and manual book selection use Memory Books’ **Manual Lorebook Mod
 
 ## Development checks
 
-Run `node --test *.test.mjs` for the local tests. The optional column-controls browser test uses synthetic rows. Set `CF_PLAYWRIGHT_MODULE` to a local Playwright module entry point and `CF_CHROME_PATH` to a Chromium or Chrome executable to run it.
+Run `node --test *.test.mjs` for the local tests. The optional browser tests use synthetic rows and chats. Set `CF_PLAYWRIGHT_MODULE` to a local Playwright module entry point and `CF_CHROME_PATH` to a Chromium or Chrome executable to run them.
 
 ## License
 
 AGPL-3.0. See [LICENSE](LICENSE).
+
+The bundled [Lucide](https://lucide.dev/) symbols include artwork derived from Feather. See the [Lucide and Feather license notices](vendor/lucide/LICENSE).

@@ -10,8 +10,20 @@ export function defaultToMs(ts) {
 
 const stem = (f) => String(f ?? '').replace(/\.jsonl$/i, '');
 
+// Shorten only SillyTavern's generated titles in branch families. Keep the
+// original filename for chat actions, custom names and the full tooltip.
+export function branchTitle(folderName, name, original = false) {
+    const generated = name.replace(/^Branch #(\d+) - (.+)$/, '$2 - Branch #$1');
+    const prefix = folderName + ' - ';
+    if (!generated.startsWith(prefix)) return name;
+    const match = /^(\d{4}-\d\d-\d\d)@(\d\d)h(\d\d)m(\d\d)s\d{3}ms(?: - (Branch #\d+))?$/.exec(generated.slice(prefix.length));
+    if (!match) return name;
+    if (original) return 'Original';
+    return match[5] || `${match[1]} ${match[2]}:${match[3]}:${match[4]}`;
+}
+
 export const FOLDER_SORTS = ['name-asc', 'name-desc', 'lore-asc', 'lore-desc', 'threads-desc', 'threads-asc', 'messages-desc', 'messages-asc', 'recent', 'oldest'];
-export const CHAT_SORTS = ['name-asc', 'name-desc', 'lore-asc', 'lore-desc', 'messages-desc', 'messages-asc', 'recent', 'oldest'];
+export const CHAT_SORTS = ['name-asc', 'name-desc', 'lore-asc', 'lore-desc', 'fork-asc', 'fork-desc', 'messages-desc', 'messages-asc', 'recent', 'oldest'];
 const naturalName = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' });
 const exactName = (a, b) => String(a ?? '') < String(b ?? '') ? -1 : String(a ?? '') > String(b ?? '') ? 1 : 0;
 const stableCompare = (a, b) => naturalName(a.key ?? a.name, b.key ?? b.name)
@@ -22,6 +34,13 @@ const compareBooks = (a, b, desc) => (!a || !b) ? (a ? -1 : b ? 1 : 0) : natural
 
 function compareChats(a, b, mode) {
     let result = 0;
+    if (mode === 'fork-asc' || mode === 'fork-desc') {
+        const ai = a.fork?.index, bi = b.fork?.index;
+        if (ai == null || bi == null) {
+            if (ai != null || bi != null) return ai != null ? -1 : 1;
+        } else if (ai !== bi) return (ai - bi) * (mode === 'fork-desc' ? -1 : 1);
+        mode = 'recent';
+    }
     if (mode === 'name-asc' || mode === 'name-desc') result = naturalName(a.name, b.name) * (mode === 'name-desc' ? -1 : 1);
     else if (mode === 'lore-asc' || mode === 'lore-desc') result = compareBooks(a.lorebook, b.lorebook, mode === 'lore-desc');
     else if (mode === 'messages-desc' || mode === 'messages-asc') result = (Number(a.count) - Number(b.count)) * (mode === 'messages-desc' ? -1 : 1);
@@ -35,8 +54,23 @@ function compareChats(a, b, mode) {
 }
 
 /** Return a sorted sibling array without cloning or mutating its canonical chat objects. */
-export function sortChatSiblings(chats, mode = 'recent') {
-    return [...(Array.isArray(chats) ? chats : [])].sort((a, b) => compareChats(a, b, mode));
+export function sortChatSiblings(chats, mode = 'recent', useSummaries = false) {
+    const value = chat => useSummaries ? chat.summary ?? chat : chat;
+    return [...(Array.isArray(chats) ? chats : [])].sort((a, b) => compareChats(value(a), value(b), mode));
+}
+
+// Only a root gets a separate summary row. Leave the original chat's stats,
+// children and lorebook alone for the expanded tree and Pinned conversations.
+function summarize(root) {
+    const summary = { name: root.name, branches: 0, count: root.count, ms: root.ms };
+    const add = chat => {
+        summary.branches++;
+        summary.count += chat.count;
+        summary.ms = Math.max(summary.ms, chat.ms);
+        chat.children.forEach(add);
+    };
+    root.children.forEach(add);
+    return summary;
 }
 
 /** @param {(folder: object) => string} [lorebookOf] the folder's lorebook name, '' for none */
@@ -98,7 +132,7 @@ export function buildFolders(chats, { characters = [], groups = [], toMs = defau
         folder.chats.push({
             name: name_, count: Number(row.chat_items) || 0, ms,
             lastMes: row.last_mes, preview: row.mes ?? '', size: row.file_size ?? '',
-            mainChat, lorebook: String(row.chat_metadata?.world_info ?? ''),
+            mainChat, integrity: row.chat_metadata?.integrity, lorebook: String(row.chat_metadata?.world_info ?? ''),
             memoryBook: String(row.chat_metadata?.STMemoryBooks?.manualLorebook ?? ''),
             noLorebook: row.chat_metadata?.chatFolders?.noLorebook === true, children: [],
         });
@@ -115,6 +149,7 @@ export function buildFolders(chats, { characters = [], groups = [], toMs = defau
         const newestFirst = (a, b) => b.ms - a.ms || a.name.localeCompare(b.name);
         const sortRec = (list) => { list.sort(newestFirst); list.forEach(c => sortRec(c.children)); };
         sortRec(top);
+        for (const chat of top) if (chat.children.length) chat.summary = summarize(chat);
         folder.count = folder.chats.length;
         folder.messages = folder.chats.reduce((n, c) => n + c.count, 0);
         folder.lastMs = folder.chats.reduce((m, c) => Math.max(m, c.ms), 0);

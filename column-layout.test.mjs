@@ -18,8 +18,17 @@ test('saved column order, visibility, and widths survive serialization and reloa
         { id: 'name', visible: true, width: 250 },
         { id: 'lore', visible: true, width: 160 },
         { id: 'messages', visible: false, width: 80 },
+        { id: 'fork', visible: false, width: 98 },
     ];
     assert.deepEqual(normalizeColumnLayout('chats', 'welcome', JSON.parse(JSON.stringify(proposed))), proposed);
+});
+
+test('upgrading a custom chat layout places Forked from next to Messages only once', () => {
+    const previous = ['date', 'messages', 'name', 'lore'].map(id => ({ id, width: 165, visible: id !== 'date' }));
+    const upgraded = normalizeColumnLayout('chats', 'sidebar', previous);
+    assert.deepEqual(upgraded, [previous[0], { id: 'fork', width: null, visible: true }, ...previous.slice(1)]);
+    assert.deepEqual(normalizeColumnLayout('chats', 'sidebar', upgraded), upgraded);
+    assert.deepEqual(normalizeColumnLayout('pinned', 'sidebar', previous), previous);
 });
 
 test('obsolete and duplicate columns are ignored, required name restored, and missing columns added', () => {
@@ -53,7 +62,7 @@ test('moving columns preserves preferences and handles both ends of the list', (
     original[1].visible = false;
     original[1].width = 200;
     const moved = moveColumn(original, 'lore', -1);
-    assert.deepEqual(moved.map(item => item.id), ['lore', 'name', 'messages', 'date']);
+    assert.deepEqual(moved.map(item => item.id), ['lore', 'name', 'fork', 'messages', 'date']);
     assert.deepEqual(moved[0], original[1]);
     assert.deepEqual(moveColumn(moved, 'lore', 1), original);
     assert.equal(moveColumn(original, 'name', -1), original);

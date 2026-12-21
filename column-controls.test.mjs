@@ -94,6 +94,19 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         });
         const welcome = page.locator('#welcome');
         const sidebar = page.locator('#sidebar');
+        const defaultWidths = root => root.evaluate(node => {
+            const width = id => node.querySelector('.chatFoldersSortRow > [data-cf-column="' + id + '"]').getBoundingClientRect().width;
+            return [width('threads'), width('fork')];
+        });
+        const [wideThreads, wideFork] = await defaultWidths(welcome);
+        assert.equal(wideFork, wideThreads);
+        await welcome.evaluate(node => { node.style.width = '700px'; });
+        const [narrowThreads, narrowFork] = await defaultWidths(welcome);
+        assert.ok(narrowThreads < wideThreads);
+        assert.equal(narrowFork, narrowThreads);
+        assert.deepEqual(await defaultWidths(sidebar), [narrowThreads, narrowThreads]);
+        await welcome.evaluate(node => { node.style.width = '1094px'; });
+        assert.deepEqual(await defaultWidths(welcome), [wideThreads, wideThreads]);
         const folderHeader = welcome.locator('.chatFoldersSortRow[data-cf-scope="folders"]');
         const folderData = welcome.locator('.chatFoldersHeader[data-cf-scope="folders"]');
         const order = row => row.locator(':scope > [data-cf-column]').evaluateAll(cells => cells.map(cell => cell.dataset.cfColumn));
@@ -181,7 +194,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         await panel.getByRole('combobox', { name: 'List to customize' }).selectOption('pinned');
         await panel.getByRole('button', { name: 'Move Last active up' }).click();
         assert.deepEqual(await order(pinned), ['name', 'lore', 'date', 'messages', 'actions']);
-        assert.deepEqual(await order(branch), ['name', 'lore', 'messages', 'date', 'actions']);
+        assert.deepEqual(await order(branch), ['name', 'lore', 'fork', 'messages', 'date', 'actions']);
         const savedSorts = await page.evaluate(() => {
             const { folderSort, chatSort, pinnedSort } = fixture.getStore();
             return [folderSort, chatSort, pinnedSort];
