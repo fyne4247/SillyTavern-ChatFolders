@@ -9,7 +9,7 @@ const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
 
 // Render the extension with its real modules and synthetic ST inputs. All HTTP
 // requests are intercepted, including module imports and the read-only chat API.
-test('branch families work with the column controls, sorting, keyboard and pins', { skip: !playwrightPath || !chromePath }, async () => {
+test('branch families work with the column controls, sorting, keyboard and pins', { skip: !playwrightPath || !chromePath }, async t => {
     const { chromium } = await import(pathToFileURL(playwrightPath).href);
     const browser = await chromium.launch({ executablePath: chromePath, headless: true });
     try {
@@ -19,13 +19,14 @@ test('branch families work with the column controls, sorting, keyboard and pins'
         page.on('pageerror', error => errors.push(error.message));
         const source = read('index.js').split('(function init()')[0].replace(/^import \{[^}]*\} from '\.\.\/[^']+';/gm, '');
         const stub = `
-            const extension_settings = { chatFolders: { enabled: true } };
+            const extension_settings = JSON.parse(localStorage.getItem('settings')) ?? { chatFolders: { enabled: true } };
             const characters = [{ name: 'Test', avatar: 'Test.png' }];
             const getRequestHeaders = () => ({ 'Content-Type': 'application/json' });
             const getCurrentChatId = () => null, getThumbnailUrl = () => 'data:,';
-            const saveSettingsDebounced = () => {}, world_info = {}, world_names = ['Book'];
+            const saveSettingsDebounced = () => localStorage.setItem('settings', JSON.stringify(extension_settings));
+            const world_info = {}, world_names = ['Book'];
             const accountStorage = localStorage;
-            export { settings, renderInto, buildFolders, characters };
+            export { settings, renderInto, buildFolders, characters, addSettingsUi };
         `;
         const messages = Array.from({ length: 25 }, (_, i) => ({ mes: 'Message ' + i }));
         const parent = structuredClone(messages);
@@ -40,7 +41,8 @@ test('branch families work with the column controls, sorting, keyboard and pins'
                 :root { --mainFontSize: 16px; --SmartThemeQuoteColor: gold; --SmartThemeBorderColor: grey; }
                 body { font-family: sans-serif; }
                 ${read('style.css')}
-            </style><main class="chatfolders-root"></main>`, 'text/html');
+            </style><section id="extensions_settings2"></section><main class="chatfolders-root"></main>
+            <aside class="chatfolders-root chatfolders-sidebar"></aside>`, 'text/html');
             if (url.pathname === '/index.js') return send(stub + source);
             if (url.pathname === '/api/chats/get') {
                 const name = request.postDataJSON().file_name;
@@ -118,6 +120,49 @@ test('branch families work with the column controls, sorting, keyboard and pins'
         assert.equal(await page.locator('.chatFoldersPinned .chatFoldersSummary').count(), 0);
         await toggle.press('Enter');
         assert.equal(await chat('Main').isVisible(), false);
+        await t.test('automatic titles switch in both lists and the preference survives reload', async () => {
+            const original = 'Test - 2026-12-20@18h05m02s213ms';
+            const branch = original + ' - Branch #2';
+            data[original] = [{ mes: 'Greeting', extra: { branches: [branch, 'Custom title'] } }];
+            const mount = async () => {
+                await page.reload();
+                await page.evaluate(async ({ original, branch }) => {
+                    const { renderInto, buildFolders, characters, addSettingsUi } = await import('/index.js');
+                    addSettingsUi();
+                    const rows = [original, branch, 'Custom title'].map((name, i) => ({
+                        file_name: name + '.jsonl', avatar: 'Test.png', chat_items: 1,
+                        chat_metadata: { main_chat: i ? original : '' },
+                    }));
+                    localStorage.setItem('SillyTavern-ChatFolders.expanded', JSON.stringify({
+                        'c:Test.png': 1, ['b:c:Test.png\u0000' + original]: 1,
+                    }));
+                    for (const root of document.querySelectorAll('.chatfolders-root')) {
+                        renderInto(root, buildFolders(rows, { characters }));
+                    }
+                }, { original, branch });
+            };
+            const option = page.getByRole('checkbox', { name: 'Shorten automatic chat titles' });
+            const verify = async short => {
+                assert.equal(await option.isChecked(), short);
+                for (const root of [page.locator('main'), page.locator('aside')]) {
+                    const link = name => root.locator(`[data-chat-name="${name}"] .chatFoldersChatLink`);
+                    assert.equal(await link(original).isVisible(), true);
+                    assert.equal(await link(original).textContent(), short ? 'Original' : original);
+                    assert.equal(await link(branch).textContent(), short ? 'Branch #2' : branch);
+                    assert.equal(await link(branch).getAttribute('title'), 'Open ' + branch);
+                    assert.equal(await link('Custom title').textContent(), 'Custom title');
+                    assert.equal((await root.locator('.chatFoldersSummaryToggle').textContent()).includes(original), !short);
+                }
+            };
+            await mount();
+            await verify(true);
+            await option.uncheck();
+            await verify(false);
+            await mount();
+            await verify(false);
+            await option.check();
+            await verify(true);
+        });
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

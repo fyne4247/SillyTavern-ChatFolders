@@ -34,7 +34,7 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
 ## Usage
 
 - Click a **folder** to open or close it.
-- Click a **branch summary** to expand it. The original chat comes first. Each real chat keeps its own lorebook, pin, rename and delete controls. Automatic filenames are shortened inside the tree. Hover over a name to see the full filename.
+- Click a **branch summary** to expand it. The original chat comes first. Each real chat keeps its own lorebook, pin, rename and delete controls. Automatic titles are shortened by default. Hover over a name to see the full filename.
 - Click a **chat's name** to open it. On a nested parent, click the chevron or the rest of the row to toggle its branches. A double-click on the row opens the chat. With the chat name focused, Space toggles and Enter opens.
 - Click a **column header** to sort by it; click again to reverse.
 - Click **Columns** above the folder list (or in the Chat Top Bar sidebar). Choose the list you want to customize. Check or uncheck columns, use the up/down buttons to reorder them, and enter widths in pixels. Leave a width blank for automatic sizing. Names and row actions always stay available.
@@ -67,6 +67,7 @@ In **Extensions → Chat Folders**:
 |---|---|---|
 | Enable Chat Folders | On | Off brings back SillyTavern's normal list |
 | Enable Pinned Folder | On | Hide the Pinned folder (pins themselves are kept) |
+| Shorten automatic chat titles | On | Show shorter labels for SillyTavern’s timestamped titles in branch trees. Turn this off to show the full titles in Recent Chats and the sidebar. Custom titles and filenames stay unchanged. |
 | Enable Expand All Button | On | Hide the floating button |
 | Reset Position | | Puts the floating button back in the corner of the list |
 | Sidebar override | On | Chat Top Bar only: show the folders in its sidebar |

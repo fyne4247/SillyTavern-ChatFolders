@@ -45,6 +45,7 @@ const settings = () => {
     // linkMemoryBooks stays unset until the user answers the one-time question (askMemoryBooks).
     s.showPinned ??= true;
     s.showFloat ??= true;
+    s.shortenChatTitles ??= true;
     s.renameMemoryBook ??= true;
     s.sidebar ??= true;
     if (!FOLDER_SORTS.includes(s.folderSort)) s.folderSort = 'recent';
@@ -132,8 +133,13 @@ function setSharedChatSort(value) {
     if (!CHAT_SORTS.includes(value)) return;
     settings().chatSort = value;
     saveSettingsDebounced();
+    refreshChatRows();
+}
+
+function refreshChatRows() {
+    const { chatSort } = settings();
     rowGestures.dispose();
-    for (const [, api] of liveApis()) if (api.folder) api.applyChatSort(value);
+    for (const [, api] of liveApis()) if (api.folder) api.applyChatSort(chatSort);
 }
 const enhanced = new WeakSet();
 const panelRuns = new WeakMap();
@@ -876,7 +882,7 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
     if (!flat && chat.children.length) nameContent.append(branchSymbols.button(folder, chat));
     if (flat) nameContent.append(pinnedAvatar(folder), el('strong', 'chatFoldersPinnedChar', folder.name), el('span', '', '–'));
     // The name always opens the chat, so a chat with branches doesn't need a double-click.
-    const label = original || parent ? branchTitle(folder.name, chat.name, original) : chat.name;
+    const label = (original || parent) && settings().shortenChatTitles ? branchTitle(folder.name, chat.name, original) : chat.name;
     const link = el('button', 'chatFoldersChatLink', label);
     link.type = 'button';
     link.title = `Open ${chat.name}`;
@@ -956,7 +962,7 @@ function renderSummary(folder, chat, node, surface) {
     toggle.type = 'button';
     const label = branches === 1 ? '1 branch' : branches + ' branches';
     toggle.append(el('strong', '', label));
-    if (branchTitle(folder.name, chat.name) === chat.name) toggle.append(el('span', 'chatFoldersSummaryTitle', chat.name));
+    if (!settings().shortenChatTitles || branchTitle(folder.name, chat.name) === chat.name) toggle.append(el('span', 'chatFoldersSummaryTitle', chat.name));
     else toggle.setAttribute('aria-description', chat.name);
     name.append(caret, branchSymbols.button(folder, chat), toggle);
     const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', count, 'All messages, including the original and shared history in each chat');
@@ -1776,6 +1782,8 @@ function addSettingsUi() {
             <div class="inline-drawer-content">
                 ${check('chatfolders_enabled', 'Enable Chat Folders')}
                 ${check('chatfolders_pinned', 'Enable Pinned Folder')}
+                ${check('chatfolders_short_titles', 'Shorten automatic chat titles')}
+                <small>Use shorter labels for SillyTavern’s timestamped titles in branch trees. Custom titles and filenames stay unchanged.</small>
                 <div class="chatfolders-setting-row">
                     ${check('chatfolders_float', 'Enable Expand All Button')}
                     <button type="button" class="menu_button" id="chatfolders_float_reset" title="Move the Expand All button back to its default position">Reset Position</button>
@@ -1804,6 +1812,7 @@ function addSettingsUi() {
     bind('chatfolders_enabled', 'enabled', on => { if (on) { scan(); void refreshSidebar(); } else disable(); });
     bind('chatfolders_sidebar', 'sidebar', () => void refreshSidebar());
     bind('chatfolders_pinned', 'showPinned', () => syncPins());
+    bind('chatfolders_short_titles', 'shortenChatTitles', refreshChatRows);
     bind('chatfolders_float', 'showFloat', () => applyFloatPosition());
     bind('chatfolders_renamemb', 'renameMemoryBook');
     bind('chatfolders_linkmb', 'linkMemoryBooks');
