@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMN_SCOPES, moveColumn, normalizeColumnLayout, normalizeColumnWidth } from './column-layout.mjs';
+import { COLUMN_SCOPES, moveColumn, normalizeColumnLayout, normalizeColumnWidth, resizeColumnBoundary } from './column-layout.mjs';
 
 for (const [scope, { columns }] of Object.entries(COLUMN_SCOPES)) {
     test(`${scope} gets the original column order and surface-specific defaults`, () => {
@@ -59,4 +59,35 @@ test('moving columns preserves preferences and handles both ends of the list', (
     assert.equal(moveColumn(original, 'name', -1), original);
     assert.equal(moveColumn(original, 'date', 1), original);
     assert.equal(moveColumn(original, 'missing', 1), original);
+});
+
+const defaultFolders = () => normalizeColumnLayout('folders', 'welcome');
+const measuredFolderLine = [
+    { id: 'name', width: 388 }, { id: 'lore', width: 300 }, { id: 'threads', width: 90 },
+    { id: 'messages', width: 115 }, { id: 'date', width: 112 }, { id: 'actions', width: 76 },
+];
+const widths = layout => Object.fromEntries(layout.map(({ id, width }) => [id, width]));
+
+test('shrinking Lorebook holds the preceding automatic name at its measured width', () => {
+    const layout = defaultFolders();
+    const resized = resizeColumnBoundary('folders', layout, 'lore', 220, measuredFolderLine, 0);
+    assert.deepEqual(widths(resized), { name: 388, lore: 220, threads: null, messages: null, date: null });
+    assert.deepEqual(widths(layout), { name: null, lore: null, threads: null, messages: null, date: null });
+});
+
+test('growing Character borrows width from the next automatic column before wrapping actions', () => {
+    const layout = defaultFolders();
+    const resized = resizeColumnBoundary('folders', layout, 'name', 463, measuredFolderLine, 0);
+    assert.deepEqual(widths(resized), { name: 463, lore: 225, threads: null, messages: null, date: null });
+    const withRoom = resizeColumnBoundary('folders', layout, 'name', 463, measuredFolderLine, 50);
+    assert.equal(widths(withRoom).lore, 275);
+});
+
+test('divider movement stops at the available width and respects neighboring limits', () => {
+    const layout = defaultFolders();
+    const line = [{ id: 'name', width: 180 }, { id: 'lore', width: 125 }, { id: 'actions', width: 76 }];
+    const resized = resizeColumnBoundary('folders', layout, 'name', 300, line, 10);
+    assert.equal(widths(resized).name, 203);
+    assert.equal(widths(resized).lore, 112);
+    assert.equal(resizeColumnBoundary('folders', layout, 'name', 180, line, 10), layout);
 });

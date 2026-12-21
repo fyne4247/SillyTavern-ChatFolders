@@ -36,7 +36,7 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
 - Click a **chat's name** to open it. Clicking elsewhere on a chat with branches opens or closes its branches; a **double-click** anywhere on the row also opens the chat. With the keyboard, Space toggles and Enter opens.
 - Click a **column header** to sort by it; click again to reverse.
 - Click **Columns** above the folder list (or in the Chat Top Bar sidebar). Choose the list you want to customize. Check or uncheck columns, use the up/down buttons to reorder them, and enter widths in pixels. Leave a width blank for automatic sizing. Names and row actions always stay available.
-- Drag the small divider next to a column heading to resize it. With the divider focused, Left/Right adjust its width and Home restores automatic sizing. Double-clicking a divider also restores its automatic width.
+- Drag the small divider next to a column heading to resize it. Nearby columns may adjust to keep the row fitted as you drag. With the divider focused, Left/Right adjust its width and Home restores automatic sizing. Double-clicking a divider also restores its automatic width.
 - Column preferences are saved automatically. **Reset this list** restores its original order, visibility and automatic widths, including the sidebar's compact defaults. Narrow lists wrap columns to fit.
 - Use the **thumbtack** on a chat to pin or unpin it.
 - Drag the **floating folder button** to move it; click it to expand or collapse everything.

@@ -7,8 +7,8 @@
     --cf-pad: 10px;
     --cf-default-name: 12em;
     --cf-default-lore: 22em;
-    --cf-default-threads: 5.3em;
-    --cf-default-messages: 7em;
+    --cf-default-threads: 6.4em;
+    --cf-default-messages: 8em;
     --cf-default-date: 7.8em;
     --cf-actions: 5.3em;
     display: flex; flex-direction: column; gap: 4px; width: 100%;
@@ -30,12 +30,19 @@
     min-width: 0; max-width: 100%; box-sizing: border-box;
 }
 .chatFoldersColumn[hidden] { display: none !important; }
+/* In the factory arrangement on wide lists, reserve the empty thread-count
+   track in chat rows so their lorebook, message and date columns align above. */
+@container chatfolders (min-width: 1000px) {
+    .chatfolders-root:not(.chatfolders-sidebar) .chatFoldersDefaultOrder:is([data-cf-scope="chats"], [data-cf-scope="pinned"]) > [data-cf-column="lore"] {
+        margin-inline-end: calc(var(--cf-default-threads) + 8px);
+    }
+}
 .chatFoldersColumnActions { flex: 0 0 var(--cf-actions); margin-inline-start: auto; min-width: 0; }
 .chatFoldersFolderActions { display: flex; justify-content: flex-end; }
 .chatFoldersFolderIdentity { display: flex; gap: 8px; align-items: center; }
 .chatFoldersFolderIdentity > .chatFoldersCarets,
 .chatFoldersFolderIdentity > .avatar,
-.chatFoldersFolderIdentity > .chatFoldersPinnedIcon { flex-shrink: 0; }
+.chatFoldersFolderIdentity > .chatFoldersPinnedIcon { flex: 0 0 auto; }
 .chatFoldersFolderIdentity .chatFoldersInfo { flex: 1; overflow: hidden; }
 
 .chatFoldersHeader:hover, .chatFoldersChat:hover, .chatFoldersHeader:focus-visible, .chatFoldersChat:focus-visible {
@@ -106,7 +113,7 @@
 @container chatfolders (max-width: 700px) {
     .chatFoldersHeader, .chatFoldersChat, .chatFoldersSortRow {
         --cf-default-name: 100%; --cf-default-lore: 12em;
-        --cf-default-threads: 4.6em; --cf-default-messages: 4.6em; --cf-default-date: 6.4em;
+        --cf-default-threads: 5.4em; --cf-default-messages: 5.4em; --cf-default-date: 6.8em;
         --cf-pad: 6px;
     }
     .chatFoldersAction { opacity: 0.6; }
@@ -169,14 +176,23 @@ body.chatfolders-float-home .chatFoldersColumnControls > button { margin-inline-
     border: 1px solid transparent; border-radius: 5px; background: transparent;
     color: inherit; font-size: var(--cf-font); line-height: 1.2; white-space: nowrap; cursor: pointer;
 }
-.chatFoldersSortText { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chatFoldersSortText, .chatFoldersSortCompact { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chatFoldersSortCompact { display: none; }
+@container chatfolders (max-width: 700px) {
+    .chatFoldersSortButton:has(.chatFoldersSortCompact) .chatFoldersSortText { display: none; }
+    .chatFoldersSortCompact { display: inline; }
+}
+.chatfolders-sidebar .chatFoldersSortButton:has(.chatFoldersSortCompact) .chatFoldersSortText { display: none; }
+.chatfolders-sidebar .chatFoldersSortCompact { display: inline; }
 .chatFoldersSortArrow { flex: 0 0 auto; font-size: 0.75em; opacity: 0.45; }
-.chatFoldersSortActive { border-color: var(--SmartThemeBorderColor); background: var(--white30a); color: var(--SmartThemeQuoteColor); }
+.chatFoldersSortActive { border-color: var(--SmartThemeBorderColor); background: transparent; background: color-mix(in srgb, var(--white30a) 35%, transparent); color: var(--SmartThemeQuoteColor); }
 .chatFoldersSortActive .chatFoldersSortArrow { opacity: 1; }
 .chatFoldersSortButton:hover, .chatFoldersSortButton:focus-visible,
 .chatFoldersAll:hover, .chatFoldersAll:focus-visible {
     background: var(--white30a); border-color: var(--SmartThemeBorderColor); outline: none;
 }
+.chatFoldersSortActive:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--white30a) 45%, transparent); }
+.chatFoldersSortActive:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; }
 .chatFoldersAll {
     display: inline-flex; align-items: center; justify-content: center; justify-self: end;
     min-width: 2.2em; min-height: 1.9em; padding: 2px 5px;
@@ -242,7 +258,7 @@ body.chatfolders-float-home .chatFoldersColumnControls > button { margin-inline-
 .chatfolders-root.chatfolders-sidebar > * { flex-shrink: 0; }
 .chatfolders-root.chatfolders-sidebar :is(.chatFoldersHeader, .chatFoldersChat, .chatFoldersSortRow) {
     --cf-default-name: 100%; --cf-default-lore: 12em;
-    --cf-default-threads: 4.2em; --cf-default-messages: 4.6em; --cf-default-date: 6.4em;
+    --cf-default-threads: 5.4em; --cf-default-messages: 5.4em; --cf-default-date: 6.8em;
     --cf-pad: 6px;
     column-gap: 6px; padding-top: 3px; padding-bottom: 3px;
 }

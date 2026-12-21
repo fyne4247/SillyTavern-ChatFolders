@@ -61,7 +61,10 @@ function syncSortButton(button, current) {
     button.classList.toggle('chatFoldersSortActive', active);
     button.dataset.sortMode = mode;
     button.setAttribute('aria-pressed', String(active));
-    button.setAttribute('aria-label', `Sort by ${button.dataset.sortLabel}${direction ? `, ${direction}` : ''}`);
+    const compact = button.dataset.sortCompactLabel;
+    const label = compact && !button.dataset.sortLabel.toLowerCase().includes(compact.toLowerCase())
+        ? `${button.dataset.sortLabel} (${compact})` : button.dataset.sortLabel;
+    button.setAttribute('aria-label', `Sort by ${label}${direction ? `, ${direction}` : ''}`);
     button.title = `Sort by ${button.dataset.sortLabel}${direction ? `, ${direction}` : ''}. Activate to ${active ? `sort ${mode === ascending ? 'descending' : 'ascending'}` : 'apply the default order'}.`;
     const arrow = button.querySelector('.chatFoldersSortArrow');
     arrow?.classList.toggle('fa-chevron-up', mode === ascending);
@@ -69,14 +72,21 @@ function syncSortButton(button, current) {
     arrow?.classList.toggle('fa-sort', !active);
 }
 
-function sortHeaderButton(label, ascending, descending, defaultMode, current, onChange) {
+function sortHeaderButton(label, ascending, descending, defaultMode, current, onChange, compactLabel) {
     const button = el('button', 'chatFoldersSortButton');
     button.type = 'button';
     button.dataset.sortLabel = label;
     button.dataset.sortAscending = ascending;
     button.dataset.sortDescending = descending;
     button.dataset.sortDefault = defaultMode;
-    button.append(el('span', 'chatFoldersSortText', label), el('i', 'fa-solid fa-sort chatFoldersSortArrow'));
+    button.append(el('span', 'chatFoldersSortText', label));
+    if (compactLabel) {
+        button.dataset.sortCompactLabel = compactLabel;
+        const compact = el('span', 'chatFoldersSortCompact', compactLabel);
+        compact.setAttribute('aria-hidden', 'true');
+        button.append(compact);
+    }
+    button.append(el('i', 'fa-solid fa-sort chatFoldersSortArrow'));
     const activate = (event) => {
         event.stopPropagation();
         event.preventDefault();
@@ -101,7 +111,7 @@ function sortHeaderRow(scope, current, onChange, surface, branchControl = null) 
             cell.classList.add('chatFoldersBranchHeading');
             cell.append(branchControl);
         }
-        cell.append(sortHeaderButton(column.label, ...column.sort, current, onChange), columns.resizeHandle(surface, scope, column));
+        cell.append(sortHeaderButton(column.label, ...column.sort, current, onChange, column.compactLabel), columns.resizeHandle(surface, scope, column));
         cells[column.id] = cell;
     }
     const actions = el('span', 'chatFoldersSortSpacer');

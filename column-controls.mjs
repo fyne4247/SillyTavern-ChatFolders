@@ -1,4 +1,4 @@
-import { COLUMN_SCOPES, moveColumn, normalizeColumnLayout, normalizeColumnWidth } from './column-layout.mjs';
+import { COLUMN_SCOPES, moveColumn, normalizeColumnLayout, normalizeColumnWidth, resizeColumnBoundary } from './column-layout.mjs';
 
 function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -24,6 +24,8 @@ export function createColumnController({ settings, save }) {
 
     function orderCells(row, layout) {
         const cells = new Map([...row.children].map(cell => [cell.dataset.cfColumn, cell]));
+        const defaults = COLUMN_SCOPES[row.dataset.cfScope].columns;
+        row.classList.toggle('chatFoldersDefaultOrder', layout.every((item, index) => item.visible && item.id === defaults[index].id));
         const ordered = layout.map(({ id, visible }) => {
             const cell = cells.get(id);
             cell.hidden = !visible;
@@ -90,14 +92,37 @@ export function createColumnController({ settings, save }) {
         handle.setAttribute('aria-valuenow', String(savedWidth ?? column.min));
         if (savedWidth === null) handle.setAttribute('aria-valuetext', 'Automatic width');
         handle.addEventListener('focus', announce);
-        const resize = width => { setWidth(surface, scope, column, width); announce(); };
+        const snapshot = () => {
+            const heading = handle.parentElement;
+            const row = heading.parentElement;
+            const target = heading.getBoundingClientRect();
+            const center = target.top + target.height / 2;
+            const line = [...row.children].filter(cell => !cell.hidden).map(cell => ({
+                id: cell.dataset.cfColumn, rect: cell.getBoundingClientRect(), style: getComputedStyle(cell),
+            })).filter(({ rect }) => rect.top <= center + 1 && rect.bottom >= center - 1)
+                .map(({ id, rect, style }) => ({
+                    id, width: rect.width,
+                    margin: id === 'actions' ? 0 : parseFloat(style.marginLeft) + parseFloat(style.marginRight),
+                }));
+            const style = getComputedStyle(row);
+            const contentWidth = row.getBoundingClientRect().width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+                - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const occupied = line.reduce((sum, cell) => sum + cell.width + cell.margin, 0) + parseFloat(style.columnGap) * (line.length - 1);
+            return { layout: getLayout(surface, scope), line, freeSpace: Math.max(0, contentWidth - occupied), width: target.width };
+        };
+        const resize = (start, width) => {
+            const next = resizeColumnBoundary(scope, start.layout, column.id, width, start.line, start.freeSpace);
+            if (JSON.stringify(next) !== JSON.stringify(getLayout(surface, scope))) saveLayout(surface, scope, next, false);
+            announce();
+        };
+        const resetWidth = () => { setWidth(surface, scope, column, null); announce(); };
         let drag = null;
         handle.addEventListener('pointerdown', event => {
             if (event.button !== 0 || drag) return;
             event.stopPropagation();
             event.preventDefault();
             handle.focus({ preventScroll: true });
-            drag = { id: event.pointerId, x: event.clientX, width: measuredWidth(), moved: false };
+            drag = { id: event.pointerId, x: event.clientX, start: snapshot(), moved: false };
             handle.setPointerCapture(event.pointerId);
         });
         handle.addEventListener('pointermove', event => {
@@ -105,18 +130,19 @@ export function createColumnController({ settings, save }) {
             const distance = event.clientX - drag.x;
             if (!drag.moved && Math.abs(distance) < 2) return;
             drag.moved = true;
-            resize(drag.width + distance);
+            resize(drag.start, drag.start.width + distance);
         });
         handle.addEventListener('lostpointercapture', () => { drag = null; });
-        handle.addEventListener('dblclick', event => { event.stopPropagation(); resize(null); });
+        handle.addEventListener('dblclick', event => { event.stopPropagation(); resetWidth(); });
         handle.addEventListener('keydown', event => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             event.preventDefault();
             event.stopPropagation();
+            if (event.key === 'Home') { resetWidth(); return; }
+            const start = snapshot();
             const step = event.shiftKey ? 40 : 10;
-            const width = event.key === 'Home' ? null : event.key === 'End' ? column.max
-                : currentWidth() + (event.key === 'ArrowLeft' ? -step : step);
-            resize(width);
+            const width = event.key === 'End' ? column.max : start.width + (event.key === 'ArrowLeft' ? -step : step);
+            resize(start, width);
         });
         return handle;
     }
@@ -149,7 +175,7 @@ export function createColumnController({ settings, save }) {
             scopeSelect.append(Object.assign(element('option', '', label), { value: scope }));
         }
         const list = element('div', 'chatFoldersColumnList');
-        const reset = button('Reset this list', 'Reset the order, visibility and widths of this list');
+        const reset = button('Reset this list', 'Reset this list (order, visibility and widths)');
         panel.append(scopeSelect, element('small', '', 'Show columns, move them up or down, or set widths in pixels (blank uses the automatic width).'), list, reset);
         container.append(toggle, panel);
         const render = () => {

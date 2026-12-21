@@ -26,8 +26,9 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
                 --SmartThemeBlurTintColor: #333; --SmartThemeQuoteColor: gold; --white30a: #555; }
             body { background: #222; color: #ddd; font: 16px sans-serif; margin: 10px; }
             .fa-solid { display: inline-block; width: 1em; } .fa-solid::after { content: '•'; }
+            .avatar { width: 50px; height: 50px; flex-grow: 1; }
             ${read('./style.css')}
-        </style><div id="welcome" class="chatfolders-root" style="width: 1080px"></div>
+        </style><div id="welcome" class="chatfolders-root" style="width: 1094px"></div>
         <div id="sidebar" class="chatfolders-root chatfolders-sidebar" style="width: 270px"></div>`);
         await page.evaluate(async ({ controlsUrl, layoutUrl, rendering }) => {
             const { createColumnController, columnSurface } = await import(controlsUrl);
@@ -65,6 +66,10 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
                 if (scope === 'folders') {
                     const data = el('div', 'chatFoldersHeader');
                     const cells = Object.fromEntries(COLUMN_SCOPES.folders.columns.map(col => [col.id, el('span', '', col.label)]));
+                    const identity = el('div', 'chatFoldersFolderIdentity');
+                    const info = el('div', 'chatFoldersInfo', 'Synthetic group');
+                    identity.append(el('i', 'chatFoldersCarets fa-solid'), el('div', 'avatar'), info);
+                    cells.name = identity;
                     columns.attachRow(data, surface, scope, cells, el('span'));
                     root.append(data);
                 } else {
@@ -95,6 +100,41 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         await welcome.getByRole('button', { name: 'Customize chat list columns' }).click();
         const panel = welcome.locator('.chatFoldersColumnPanel');
         const width = panel.getByRole('spinbutton', { name: 'Lorebook width in pixels' });
+        const reset = panel.getByRole('button', { name: 'Reset this list (order, visibility and widths)' });
+        const dragBy = async (handle, distance) => {
+            const initial = await handle.boundingBox();
+            await page.mouse.move(initial.x + initial.width / 2, initial.y + initial.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(initial.x + initial.width / 2 + distance, initial.y + initial.height / 2, { steps: 4 });
+            await page.mouse.up();
+            return (await handle.boundingBox()).x - initial.x;
+        };
+        const defaultFolderLore = await folderHeader.locator('[data-cf-column="lore"]').boundingBox();
+        const defaultChatLore = await welcome.locator('.chatFoldersSortRow[data-cf-scope="chats"] > [data-cf-column="lore"]').boundingBox();
+        assert.ok(Math.abs(defaultFolderLore.x - defaultChatLore.x) < 2, 'default wide layouts align the Lorebook columns');
+        const loreDivider = folderHeader.getByRole('separator', { name: 'Resize Lorebook' });
+        const nameDivider = folderHeader.getByRole('separator', { name: 'Resize Character' });
+        assert.ok(await folderHeader.locator('[data-sort-label="Threads"] .chatFoldersSortText').evaluate(node => node.scrollWidth <= node.clientWidth));
+        assert.ok(await folderHeader.locator('[data-sort-label="Messages"] .chatFoldersSortText').evaluate(node => node.scrollWidth <= node.clientWidth));
+        const avatar = await folderData.locator('.avatar').boundingBox();
+        assert.equal(avatar.width, 50);
+        assert.equal(avatar.height, 50);
+        assert.ok(Math.abs(await dragBy(loreDivider, -80) + 80) < 2, 'Lorebook right edge follows a leftward drag');
+        await reset.click();
+        assert.ok(Math.abs(await dragBy(nameDivider, 75) - 75) < 2, 'Character right edge follows a rightward drag');
+        for (const row of [folderHeader, folderData]) {
+            assert.ok(await row.evaluate(node => {
+                const name = node.querySelector('[data-cf-column="name"]').getBoundingClientRect();
+                const actions = node.querySelector('[data-cf-column="actions"]').getBoundingClientRect();
+                return actions.top >= name.top - 1 && actions.bottom <= name.bottom + 1;
+            }), 'actions remain on the same line after a Character adjustment');
+        }
+        await reset.click();
+        const beforeKey = await loreDivider.boundingBox();
+        await loreDivider.focus();
+        await loreDivider.press('ArrowLeft');
+        assert.ok(Math.abs((await loreDivider.boundingBox()).x - beforeKey.x + 10) < 2);
+        await reset.click();
         await width.fill('250');
         await width.press('Tab');
         assert.equal(await folderHeader.locator('[data-cf-column="lore"]').evaluate(node => node.getBoundingClientRect().width), 250);
@@ -123,7 +163,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         await page.mouse.move(bounds.x + bounds.width / 2 + 20, bounds.y + bounds.height / 2, { steps: 4 });
         await page.mouse.up();
         assert.equal(await panel.getByRole('spinbutton', { name: 'Lorebook width in pixels' }).inputValue(), '280');
-        await panel.getByRole('button', { name: 'Reset the order, visibility and widths of this list' }).click();
+        await panel.getByRole('button', { name: 'Reset this list (order, visibility and widths)' }).click();
         assert.deepEqual(await order(folderHeader), ['name', 'lore', 'threads', 'messages', 'date', 'actions']);
         assert.equal(await width.inputValue(), '');
 
@@ -147,7 +187,14 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             return [folderSort, chatSort, pinnedSort];
         });
         assert.deepEqual(savedSorts, ['name-asc', 'recent', 'name-desc']);
-        await welcome.evaluate(node => { node.style.width = '280px'; });
+        await welcome.evaluate(node => { node.style.width = '368px'; });
+        for (const [label, short] of [['Threads', 'Chats'], ['Messages', 'Msgs'], ['Last active', 'Active']]) {
+            const compact = folderHeader.locator(`[data-sort-label="${label}"] .chatFoldersSortCompact`);
+            assert.equal(await compact.innerText(), short);
+            assert.ok(await compact.isVisible());
+            assert.ok(await compact.evaluate(node => node.scrollWidth <= node.clientWidth));
+            assert.ok((await compact.evaluate(node => node.parentElement.getAttribute('aria-label'))).toLowerCase().includes(short.toLowerCase()));
+        }
         assert.ok(await welcome.evaluate(node => node.scrollWidth <= node.clientWidth));
         assert.ok(await branch.locator('.chatFoldersChatLink').evaluate(node => node.getBoundingClientRect().width > 20));
         await sidebar.getByRole('button', { name: 'Customize sidebar columns' }).click();
