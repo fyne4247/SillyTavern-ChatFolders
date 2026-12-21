@@ -14,6 +14,8 @@ import {
 } from '../../../world-info.js';
 import { buildFolders, CHAT_SORTS, FOLDER_SORTS, sortChatSiblings, sortFolders } from './grouping.js';
 import { createRowGestureCoordinator, syncBranchAriaExpanded } from './row-gestures.js';
+import { COLUMN_SCOPES } from './column-layout.mjs';
+import { columnSurface, createColumnController } from './column-controls.mjs';
 import { CREATE, NONE, orderedLorebookOptions } from './lorebook-options.mjs';
 import {
     canAutoLinkChat, createKeyedWriteQueue, createStartupPipeline, matchesCharacterChat, updateActiveChatMetadata,
@@ -48,6 +50,8 @@ const settings = () => {
     return s;
 };
 
+const columns = createColumnController({ settings, save: saveSettingsDebounced });
+
 function syncSortButton(button, current) {
     const ascending = button.dataset.sortAscending;
     const descending = button.dataset.sortDescending;
@@ -57,7 +61,10 @@ function syncSortButton(button, current) {
     button.classList.toggle('chatFoldersSortActive', active);
     button.dataset.sortMode = mode;
     button.setAttribute('aria-pressed', String(active));
-    button.setAttribute('aria-label', `Sort by ${button.dataset.sortLabel}${direction ? `, ${direction}` : ''}`);
+    const compact = button.dataset.sortCompactLabel;
+    const label = compact && !button.dataset.sortLabel.toLowerCase().includes(compact.toLowerCase())
+        ? `${button.dataset.sortLabel} (${compact})` : button.dataset.sortLabel;
+    button.setAttribute('aria-label', `Sort by ${label}${direction ? `, ${direction}` : ''}`);
     button.title = `Sort by ${button.dataset.sortLabel}${direction ? `, ${direction}` : ''}. Activate to ${active ? `sort ${mode === ascending ? 'descending' : 'ascending'}` : 'apply the default order'}.`;
     const arrow = button.querySelector('.chatFoldersSortArrow');
     arrow?.classList.toggle('fa-chevron-up', mode === ascending);
@@ -65,14 +72,21 @@ function syncSortButton(button, current) {
     arrow?.classList.toggle('fa-sort', !active);
 }
 
-function sortHeaderButton(label, ascending, descending, defaultMode, current, onChange) {
+function sortHeaderButton(label, ascending, descending, defaultMode, current, onChange, compactLabel) {
     const button = el('button', 'chatFoldersSortButton');
     button.type = 'button';
     button.dataset.sortLabel = label;
     button.dataset.sortAscending = ascending;
     button.dataset.sortDescending = descending;
     button.dataset.sortDefault = defaultMode;
-    button.append(el('span', 'chatFoldersSortText', label), el('i', 'fa-solid fa-sort chatFoldersSortArrow'));
+    button.append(el('span', 'chatFoldersSortText', label));
+    if (compactLabel) {
+        button.dataset.sortCompactLabel = compactLabel;
+        const compact = el('span', 'chatFoldersSortCompact', compactLabel);
+        compact.setAttribute('aria-hidden', 'true');
+        button.append(compact);
+    }
+    button.append(el('i', 'fa-solid fa-sort chatFoldersSortArrow'));
     const activate = (event) => {
         event.stopPropagation();
         event.preventDefault();
@@ -88,28 +102,21 @@ function sortHeaderButton(label, ascending, descending, defaultMode, current, on
     return button;
 }
 
-function sortHeaderRow(scope, current, onChange) {
+function sortHeaderRow(scope, current, onChange, surface, branchControl = null) {
     const row = el('div', `chatFoldersSortRow chatFoldersSortRow-${scope === 'pinned' ? 'chats' : scope}`);
-    const add = (label, ascending, descending, defaultMode) => row.append(sortHeaderButton(label, ascending, descending, defaultMode, current, onChange));
-    const addLore = () => {
-        add('Lorebook', 'lore-asc', 'lore-desc', 'lore-asc');
-        row.lastElementChild.classList.add('chatFoldersSortLoreSpacer');
-    };
-    if (scope === 'folders') {
-        row.append(el('span', 'chatFoldersSortSpacer'), el('span', 'chatFoldersSortSpacer'));
-        add('Character', 'name-asc', 'name-desc', 'name-asc');
-        addLore();
-        add('Threads', 'threads-asc', 'threads-desc', 'threads-desc');
-        add('Messages', 'messages-asc', 'messages-desc', 'messages-desc');
-        add('Last active', 'oldest', 'recent', 'recent');
-        row.append(el('span', 'chatFoldersSortSpacer'));
-    } else {
-        add(scope === 'pinned' ? 'Character' : 'Branch', 'name-asc', 'name-desc', 'name-asc');
-        addLore();
-        row.append(el('span', 'chatFoldersSortSpacer chatFoldersSortThreadSpacer'));
-        add('Messages', 'messages-asc', 'messages-desc', 'messages-desc');
-        add('Last active', 'oldest', 'recent', 'recent');
+    const cells = {};
+    for (const column of COLUMN_SCOPES[scope].columns) {
+        const cell = el('div', 'chatFoldersColumnHeading');
+        if (column.id === 'name' && branchControl) {
+            cell.classList.add('chatFoldersBranchHeading');
+            cell.append(branchControl);
+        }
+        cell.append(sortHeaderButton(column.label, ...column.sort, current, onChange, column.compactLabel), columns.resizeHandle(surface, scope, column));
+        cells[column.id] = cell;
     }
+    const actions = el('span', 'chatFoldersSortSpacer');
+    actions.setAttribute('aria-hidden', 'true');
+    columns.attachRow(row, surface, scope, cells, actions);
     return row;
 }
 
@@ -697,7 +704,7 @@ function renderPinned(root, folders, expanded = loadExpanded()) {
             walk(folder.chats);
         }
     }
-    if (entries.length) root.querySelector(':scope > .chatFoldersSortRow-folders')?.after(renderPinnedFolder(entries, expanded, rootApis(root)));
+    if (entries.length) root.querySelector(':scope > .chatFoldersSortRow-folders')?.after(renderPinnedFolder(entries, expanded, rootApis(root), columnSurface(root)));
     updateFloat();
 }
 
@@ -815,7 +822,7 @@ function updateAllButton(box, button, folder) {
     button.setAttribute('aria-expanded', String(open));
 }
 
-function renderChat(folder, chat, depth, flat = false) {
+function renderChat(folder, chat, depth, flat = false, surface = 'welcome') {
     const kids = flat ? [] : chat.children; // the Pinned folder lists chats flat, without their branches
     const row = el('div', 'chatFoldersChat');
     row.style.setProperty('--cf-depth', String(depth));
@@ -829,19 +836,21 @@ function renderChat(folder, chat, depth, flat = false) {
         ? `${chat.name}\n${fmtLong(chat.ms)}\nClick the name or double-click to open chat; click elsewhere to expand branches. Press Space to toggle; Enter to open.`
         : `${chat.name}\n${fmtLong(chat.ms)}\nClick or press Enter to open chat.`;
     const name = el('div', 'chatFoldersChatName');
-    name.append(Object.assign(el('i', 'fa-solid fa-thumbtack fa-xs chatFoldersPinMark'), { title: 'Pinned chat' }));
+    const nameContent = el('div', 'chatFoldersChatNameContent');
+    name.append(nameContent);
+    nameContent.append(Object.assign(el('i', 'fa-solid fa-thumbtack fa-xs chatFoldersPinMark'), { title: 'Pinned chat' }));
     if (kids.length) {
         const caret = el('i', 'fa-solid fa-chevron-right fa-fw chatFoldersBranchCaret');
         caret.tabIndex = 0;
         caret.setAttribute('role', 'button');
-        name.append(caret);
+        nameContent.append(caret);
     } else if (!flat) {
         const spacer = el('span', 'chatFoldersBranchSpacer');
         spacer.setAttribute('aria-hidden', 'true');
-        name.append(spacer);
+        nameContent.append(spacer);
     }
-    if (depth > 0) name.append(Object.assign(el('i', 'fa-solid fa-code-branch fa-xs'), { title: 'Branch / checkpoint' }), ' ');
-    if (flat) name.append(pinnedAvatar(folder), el('strong', 'chatFoldersPinnedChar', folder.name), ' \u2013 ');
+    if (depth > 0) nameContent.append(Object.assign(el('i', 'fa-solid fa-code-branch fa-xs'), { title: 'Branch / checkpoint' }));
+    if (flat) nameContent.append(pinnedAvatar(folder), el('strong', 'chatFoldersPinnedChar', folder.name), el('span', '', '–'));
     // The name always opens the chat, so a chat with branches doesn't need a double-click.
     const link = el('a', 'chatFoldersChatLink', chat.name);
     link.title = `Open ${chat.name}`;
@@ -851,12 +860,12 @@ function renderChat(folder, chat, depth, flat = false) {
         rowGestures.cancel(row);
         if (event.detail <= 1) go();
     });
-    name.append(link);
+    nameContent.append(link);
     const lore = folder.kind === 'character'
         ? lorebookSelect(chat.lorebook, 'Chat lorebook', chat.name, (n) => setChatLorebook(folder, chat, n), { folder, chat })
         : el('span');
-    const meta = el('div', 'chatFoldersMeta');
-    meta.append(stat('<i class="fa-solid fa-comment fa-xs"></i>', chat.count, 'Messages'), el('small', 'chatFoldersDate', fmtDate(chat.ms)));
+    const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', chat.count, 'Messages');
+    const date = el('small', 'chatFoldersDate', fmtDate(chat.ms));
     const actions = el('div', 'chatFoldersActions');
     const pinButton = actionButton('fa-thumbtack', 'Pin chat', () => togglePin(folder, chat));
     pinButton.classList.add('chatFoldersPinAction');
@@ -865,7 +874,7 @@ function renderChat(folder, chat, depth, flat = false) {
         actionButton('fa-pen', 'Rename chat', () => renameChat(folder, chat)),
         actionButton('fa-trash-can', 'Delete chat', () => deleteChat(folder, chat)),
     );
-    row.append(name, lore, el('span', 'chatFoldersSpacer'), meta, actions); // spacer sits under the header's thread count
+    columns.attachRow(row, surface, flat ? 'pinned' : 'chats', { name, lore, messages, date }, actions);
     setPinMark(row, pinnedNow.has(row.dataset.pinKey));
     const current = currentChatRef();
     row.classList.toggle(CURRENT_CHAT, current?.key === folder.key && current.name === chat.name);
@@ -904,16 +913,16 @@ function renderChat(folder, chat, depth, flat = false) {
     return row;
 }
 
-function renderTree(folder, chats, depth, into, expanded = loadExpanded(), sortMode = 'recent') {
+function renderTree(folder, chats, depth, into, expanded = loadExpanded(), sortMode = 'recent', surface = 'welcome') {
     for (const chat of sortChatSiblings(chats, sortMode)) {
         const node = el('div', 'chatFoldersBranchNode');
         node.dataset.chat = chat.name;
         node.dataset.count = String(chat.children.length);
-        const row = renderChat(folder, chat, depth);
+        const row = renderChat(folder, chat, depth, false, surface);
         node.append(row);
         if (chat.children.length) {
             const body = el('div', 'chatFoldersBranchBody');
-            renderTree(folder, chat.children, depth + 1, body, expanded, sortMode);
+            renderTree(folder, chat.children, depth + 1, body, expanded, sortMode, surface);
             node.append(body);
             if (expanded[branchKey(folder, chat)]) node.classList.add('open');
             const caret = row.querySelector('.chatFoldersBranchCaret');
@@ -954,7 +963,7 @@ function folderAvatar(folder) {
     return wrap;
 }
 
-function renderFolder(folder, expandedState, apis) {
+function renderFolder(folder, expandedState, apis, surface) {
     const box = el('div', 'chatFoldersFolder');
     box.classList.toggle(CURRENT_FOLDER, currentChatRef()?.key === folder.key);
     const head = el('div', 'chatFoldersHeader');
@@ -968,20 +977,17 @@ function renderFolder(folder, expandedState, apis) {
     const carets = el('span', 'chatFoldersCarets');
     carets.append(caret);
     const info = el('div', 'chatFoldersInfo');
+    info.title = folder.name;
     info.append(el('strong', 'chatFoldersName', folder.name));
     if (folder.kind === 'group') info.append(el('small', 'chatFoldersTag', 'group'));
     if (folder.kind === 'character') for (const t of characterLoreTags(folder)) info.append(t);
     const lore = folder.kind === 'character'
         ? lorebookSelect(primaryBook(folder), 'Character lorebook (every chat with this character)', folder.name, (n) => setCharacterLorebook(folder, n), { folder })
         : el('span');
-    const meta = el('div', 'chatFoldersMeta');
     const date = el('small', 'chatFoldersDate', fmtDate(folder.lastMs));
     date.title = fmtLong(folder.lastMs);
-    meta.append(
-        stat(SPOOL_SVG, folder.count, 'Threads (chats)'),
-        stat('<i class="fa-solid fa-comment fa-xs"></i>', folder.messages, 'Total messages'),
-        date,
-    );
+    const threads = stat(SPOOL_SVG, folder.count, 'Threads (chats)');
+    const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', folder.messages, 'Total messages');
     const folderPin = actionButton('fa-thumbtack', settings().pinnedFolders?.includes(folder.key) ? 'Unpin folder' : 'Pin folder', () => {
         const pins = new Set(settings().pinnedFolders || []);
         if (pins.has(folder.key)) pins.delete(folder.key); else pins.add(folder.key);
@@ -994,7 +1000,11 @@ function renderFolder(folder, expandedState, apis) {
     folderPin.classList.toggle('isPinned', folderPinned);
     folderPin.classList.toggle('chatFoldersPinOn', folderPinned);
     folderPin.setAttribute('aria-pressed', String(folderPinned));
-    head.append(carets, folderAvatar(folder), info, lore, meta, folderPin);
+    const identity = el('div', 'chatFoldersFolderIdentity');
+    identity.append(carets, folderAvatar(folder), info);
+    const actions = el('div', 'chatFoldersFolderActions');
+    actions.append(folderPin);
+    columns.attachRow(head, surface, 'folders', { name: identity, lore, threads, messages, date }, actions);
     const onAll = (event) => {
         event.stopPropagation();
         event.preventDefault();
@@ -1017,13 +1027,7 @@ function renderFolder(folder, expandedState, apis) {
     const body = el('div', 'chatFoldersBody');
     const tree = el('div', 'chatFoldersTree');
     let sortMode = settings().chatSort;
-    const sortHead = sortHeaderRow('chats', sortMode, setSharedChatSort);
-    const branchHeading = el('div', 'chatFoldersBranchHeading');
-    const branchSort = sortHead.firstElementChild;
-    branchSort.replaceWith(branchHeading);
-    if (folderHasBranches(folder)) branchHeading.append(allButton);
-    branchHeading.append(branchSort);
-    sortHead.append(el('span', 'chatFoldersSortSpacer'));
+    const sortHead = sortHeaderRow('chats', sortMode, setSharedChatSort, surface, folderHasBranches(folder) ? allButton : null);
     body.append(sortHead, tree);
     let filled = false;
     const applyChatSort = (value) => {
@@ -1031,7 +1035,7 @@ function renderFolder(folder, expandedState, apis) {
         syncSortHeader(sortHead, sortMode);
         if (!filled) return;
         tree.replaceChildren();
-        renderTree(folder, sortChatSiblings(folder.chats, sortMode), 0, tree, undefined, sortMode);
+        renderTree(folder, sortChatSiblings(folder.chats, sortMode), 0, tree, undefined, sortMode, surface);
         updateAllButton(box, allButton, folder);
         updateFloat();
     };
@@ -1039,7 +1043,7 @@ function renderFolder(folder, expandedState, apis) {
         box.classList.toggle('open', open);
         head.setAttribute('aria-expanded', String(open));
         if (open && !filled) {
-            renderTree(folder, sortChatSiblings(folder.chats, sortMode), 0, tree, undefined, sortMode);
+            renderTree(folder, sortChatSiblings(folder.chats, sortMode), 0, tree, undefined, sortMode, surface);
             filled = true;
         }
         if (persist) {
@@ -1069,7 +1073,7 @@ function pinnedAvatar(folder) {
 }
 
 /** The Pinned folder: every pinned chat from every character, flat, ordered by its independent sort. */
-function renderPinnedFolder(entries, expandedState, apis) {
+function renderPinnedFolder(entries, expandedState, apis, surface) {
     const owner = new Map(entries.map(({ folder, chat }) => [chat, folder]));
     const chats = entries.map(({ chat }) => chat);
     const box = el('div', 'chatFoldersFolder chatFoldersPinned');
@@ -1087,13 +1091,11 @@ function renderPinnedFolder(entries, expandedState, apis) {
     const lastMs = chats.reduce((m, c) => Math.max(m, c.ms), 0);
     const date = el('small', 'chatFoldersDate', fmtDate(lastMs));
     date.title = fmtLong(lastMs);
-    const meta = el('div', 'chatFoldersMeta');
-    meta.append(
-        stat(SPOOL_SVG, chats.length, 'Pinned chats'),
-        stat('<i class="fa-solid fa-comment fa-xs"></i>', chats.reduce((n, c) => n + c.count, 0), 'Total messages'),
-        date,
-    );
-    head.append(carets, icon, info, el('span'), meta, el('span', 'chatFoldersSpacer'));
+    const threads = stat(SPOOL_SVG, chats.length, 'Pinned chats');
+    const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', chats.reduce((n, c) => n + c.count, 0), 'Total messages');
+    const identity = el('div', 'chatFoldersFolderIdentity');
+    identity.append(carets, icon, info);
+    columns.attachRow(head, surface, 'folders', { name: identity, lore: el('span'), threads, messages, date }, el('span'));
 
     const body = el('div', 'chatFoldersBody');
     const tree = el('div', 'chatFoldersTree');
@@ -1104,7 +1106,7 @@ function renderPinnedFolder(entries, expandedState, apis) {
         for (const [key, api] of liveApis()) {
             if (!api.folder) api.applyChatSort(value);
         }
-    });
+    }, surface);
     body.append(sortHead, tree);
     let filled = false;
     const fill = () => {
@@ -1115,7 +1117,7 @@ function renderPinnedFolder(entries, expandedState, apis) {
         for (const chat of sorted) {
             const node = el('div', 'chatFoldersBranchNode');
             node.dataset.chat = chat.name;
-            node.append(renderChat(owner.get(chat), chat, 0, true));
+            node.append(renderChat(owner.get(chat), chat, 0, true, surface));
             tree.append(node);
         }
         filled = true;
@@ -1173,7 +1175,8 @@ function renderInto(root, folders) {
     for (const old of folderApis.keys()) if (!old.isConnected) folderApis.delete(old);
     const apis = new Map();
     folderApis.set(root, apis);
-    root.replaceChildren();
+    const surface = columnSurface(root);
+    root.replaceChildren(columns.prepareRoot(root));
     const st = loadExpanded();
     if (st.__expandAll) {
         for (const folder of folders) st[folder.key] = 1;
@@ -1190,13 +1193,13 @@ function renderInto(root, folders) {
             const api = apis.get(folder.key);
             if (api) root.append(api.box);
         }
-    });
+    }, surface);
     root.append(folderSortHead);
     pinHosts.set(root, folders);
     pinnedNow = pinnedKeys();
     if (!folders.length) { root.append(el('div', 'chatFoldersEmpty', 'No chats')); applyFloatPosition(); return; }
     const expanded = loadExpanded();
-    for (const folder of orderedFolders(folders, settings().folderSort)) root.append(renderFolder(folder, expanded, apis));
+    for (const folder of orderedFolders(folders, settings().folderSort)) root.append(renderFolder(folder, expanded, apis, surface));
     renderPinned(root, folders, expanded);
     applyFloatPosition();
 }

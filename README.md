@@ -16,6 +16,7 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
   - Chats: Branch (name), Lorebook, Messages, Last active
   - Lorebook sorts A–Z or Z–A with "None" last, then by name, so characters from the same world end up together
   - The chat sort is shared by every folder
+- **Customizable columns** with adjustable widths, visibility and order separately for folders, chats and pinned conversations. The Chat Top Bar sidebar has its own saved layouts.
 - **Lorebook dropdowns** for each character and each chat, including "Create new…". A character's extra books are shown as tags.
 - **Rename and delete** chats from the list.
 - **Expand/collapse all**: a button per folder for its branches, and a floating button for every folder. The floating button can be dragged anywhere and remembers where you put it.
@@ -34,6 +35,9 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
 - Click a **folder** to open or close it.
 - Click a **chat's name** to open it. Clicking elsewhere on a chat with branches opens or closes its branches; a **double-click** anywhere on the row also opens the chat. With the keyboard, Space toggles and Enter opens.
 - Click a **column header** to sort by it; click again to reverse.
+- Click **Columns** above the folder list (or in the Chat Top Bar sidebar). Choose the list you want to customize. Check or uncheck columns, use the up/down buttons to reorder them, and enter widths in pixels. Leave a width blank for automatic sizing. Names and row actions always stay available.
+- Drag the small divider next to a column heading to resize it. Nearby columns may adjust to keep the row fitted as you drag. With the divider focused, Left/Right adjust its width and Home restores automatic sizing. Double-clicking a divider also restores its automatic width.
+- Column preferences are saved automatically. **Reset this list** restores its original order, visibility and automatic widths, including the sidebar's compact defaults. Narrow lists wrap columns to fit.
 - Use the **thumbtack** on a chat to pin or unpin it.
 - Drag the **floating folder button** to move it; click it to expand or collapse everything.
 
@@ -80,6 +84,10 @@ Auto-linking and manual book selection use Memory Books’ **Manual Lorebook Mod
 
 - SillyTavern 1.19.0 or newer. Older versions are untested.
 - No server plugin needed.
+
+## Development checks
+
+Run `node --test *.test.mjs` for the local tests. The optional column-controls browser test uses synthetic rows. Set `CF_PLAYWRIGHT_MODULE` to a local Playwright module entry point and `CF_CHROME_PATH` to a Chromium or Chrome executable to run it.
 
 ## License
 
