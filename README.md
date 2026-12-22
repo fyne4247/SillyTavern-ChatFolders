@@ -23,7 +23,7 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
 - **Rename and delete** chats from the list.
 - **Expand/collapse all**: a button per folder for its branches, and two floating buttons: one for every folder and one for every branch. Drag either to move both; they remember where you put them. Expanding all branches leaves closed folders closed and shows their branches once you open them.
 - Open/closed folders are remembered between visits.
-- **Returns to your last chat:** when you leave a chat, the list opens its folder, scrolls to it and highlights it. The highlight stays until you open another chat.
+- **Find your place again.** When you leave a chat, the list opens its folder, scrolls to it and highlights it. Renaming a chat in the main list moves the highlight and keyboard focus to the renamed row without opening the chat.
 - **Chat Top Bar sidebar:** if you use the [Chat Top Bar](https://github.com/SillyTavern/Extension-TopInfoBar) extension, its sidebar shows every chat as folders instead of only the current character's chats. The open chat is highlighted and its folder opens on its own. The sidebar is a compact version of the main list: one line per chat with its name and a short date, in the order set by the main list's column headings. Hover over a chat to pin, rename or delete it.
 
   <img src="docs/images/sidebar.png" width="368" alt="The Chat Top Bar sidebar showing the same folders as a compact list, with one line per chat and the open chat highlighted.">

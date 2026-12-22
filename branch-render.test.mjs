@@ -379,6 +379,65 @@ test('branch families work with the column controls, sorting, keyboard and pins'
                 await page.screenshot({ path: process.env.CF_SHOT });
             }
         });
+        await t.test('renaming in the main list focuses the saved name once without opening the chat', async () => {
+            await page.reload();
+            let nameReads = 0;
+            await page.route('**/api/characters/chats', route => route.fulfill({
+                json: [{ file_id: 'Last opened' }, { file_id: nameReads++ ? 'Solo 15' : 'Before' }],
+            }));
+            await page.route('**/api/chats/recent', route => route.fulfill({ json: [] }));
+            await page.evaluate(async () => {
+                localStorage.clear();
+                const { renderInto, buildFolders, characters, trackChat, revealLastChat, settings } = await import('/index.js');
+                const main = document.querySelector('main');
+                const scroller = document.createElement('div');
+                scroller.style.cssText = 'height: 320px; overflow-y: scroll';
+                main.replaceWith(scroller);
+                scroller.append(main);
+                const names = Array.from({ length: 30 }, (_, i) => 'Solo ' + i);
+                names[0] = 'Last opened';
+                names[15] = 'Before';
+                settings().chatSort = 'name-asc'; // The renamed row moves out of the initial viewport.
+                window.testChat = names[0];
+                trackChat();
+                window.testChat = undefined;
+                trackChat();
+                window.openWelcomeScreen = () => {
+                    const rows = names.map((name, i) => ({ file_name: name + '.jsonl', avatar: 'Test.png', last_mes: 100 - i }));
+                    renderInto(main, buildFolders(rows, { characters }));
+                    revealLastChat(main);
+                };
+                window.POPUP_TYPE = {};
+                window.callGenericPopup = () => 'Solo 15?';
+                window.renameGroupOrCharacterChat = () => { names[15] = 'Solo 15'; };
+                window.toastr = { success() {}, error(message) { throw new Error(message); } };
+                window.openWelcomeScreen();
+            });
+            await chat('Before').locator('.fa-pen').click();
+            await chat('Solo 15').waitFor();
+            const selection = () => page.locator('main').evaluate(main => {
+                const row = main.querySelector('.chatFoldersCurrent');
+                const at = row.getBoundingClientRect(), view = main.parentElement.getBoundingClientRect();
+                return { name: row.dataset.chatName, focused: document.activeElement === row,
+                    centered: Math.abs(at.top + at.height / 2 - view.top - view.height / 2) <= 1 };
+            });
+            assert.deepEqual(await selection(), { name: 'Solo 15', focused: true, centered: true });
+            assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('SillyTavern-ChatFolders.lastChat')).name), 'Last opened');
+            await page.evaluate(() => {
+                document.querySelector('main').parentElement.scrollTop = 0;
+                window.openWelcomeScreen();
+            });
+            assert.deepEqual(await selection(), { name: 'Solo 15', focused: false, centered: false });
+            await page.evaluate(async () => {
+                const { trackChat } = await import('/index.js');
+                window.testChat = 'Solo 10';
+                trackChat();
+                window.testChat = undefined;
+                trackChat();
+                window.openWelcomeScreen();
+            });
+            assert.equal((await selection()).name, 'Solo 10');
+        });
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

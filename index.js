@@ -249,8 +249,9 @@ async function openChat(folder, chatName) {
 
 // ---- rename / delete (mirror renameRecent*/deleteRecent* in welcome-screen.js, which are not exported) ----
 
-async function listChatNames(avatar) {
-    const res = await fetch('/api/characters/chats', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: avatar, simple: true }) });
+async function listChatNames(folder) {
+    if (folder.kind === 'group') return groups.find(g => String(g.id) === folder.groupId)?.chats ?? [];
+    const res = await fetch('/api/characters/chats', { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ avatar_url: folder.avatar, simple: true }) });
     const list = res.ok ? await res.json() : [];
     return Array.isArray(list) ? list.map(x => x.file_id) : [];
 }
@@ -314,7 +315,7 @@ async function renameFolderChat(folder, oldName, newName, options) {
     }
 }
 
-async function renameChat(folder, chat) {
+async function renameChat(folder, chat, { surface, fromPinned }) {
     try {
         const typed = await callGenericPopup('Enter the new name for the chat:', POPUP_TYPE.INPUT, chat.name);
         const newName = typeof typed === 'string' ? typed.trim() : '';
@@ -324,23 +325,25 @@ async function renameChat(folder, chat) {
             toastr.warning('Name not accepted, as it is the same as before (ignoring case and accents).', 'Chat Folders');
             return;
         }
-        if (folder.kind === 'group') {
-            await renameFolderChat(folder, chat.name, newName, { groupId: folder.groupId, oldFileName: chat.name, newFileName: newName, loader: false });
-        } else {
-            const id = characters.findIndex(x => x.avatar === folder.avatar);
-            if (id === -1) throw new Error('character not found: ' + folder.avatar);
-            const wasCurrent = characters[id].chat === chat.name;
-            const before = await listChatNames(folder.avatar);
-            await renameFolderChat(folder, chat.name, newName, { characterId: String(id), oldFileName: chat.name, newFileName: newName, loader: false });
-            // The server may sanitize the name, and core reports its own errors, so look at what's on disk now.
-            const after = await listChatNames(folder.avatar);
-            const actual = after.find(n => !before.includes(n));
-            if (!actual || after.includes(chat.name)) {
-                await refreshLists();
-                return;
-            }
-            // Core moves the "last chat" pointer only for the active character; keep it valid for the others.
-            if (wasCurrent && String(id) !== String(this_chid)) await updateRemoteChatName(id, actual);
+        const id = folder.kind === 'character' ? characters.findIndex(x => x.avatar === folder.avatar) : undefined;
+        if (id === -1) throw new Error('character not found: ' + folder.avatar);
+        const target = id === undefined ? { groupId: folder.groupId } : { characterId: String(id) };
+        const wasCurrent = id !== undefined && characters[id].chat === chat.name;
+        // Core handles errors internally and may sanitize the requested name. It updates group.chats in place.
+        const before = new Set(await listChatNames(folder));
+        await renameFolderChat(folder, chat.name, newName, { ...target, oldFileName: chat.name, newFileName: newName, loader: false });
+        const after = await listChatNames(folder);
+        const added = after.filter(name => !before.has(name));
+        const actual = added.includes(newName) ? newName : (added.length === 1 ? added[0] : null);
+        if (!before.has(chat.name) || !actual || after.includes(chat.name)) {
+            await refreshLists();
+            return;
+        }
+        // Core moves the "last chat" pointer only for the active character; keep it valid for the others.
+        if (wasCurrent && String(id) !== String(this_chid)) await updateRemoteChatName(id, actual);
+        if (surface === 'welcome' && !currentChatRef()) {
+            renamedChat = { key: folder.key, name: actual, fromPinned };
+            revealOnWelcome = true;
         }
         await refreshLists();
         toastr.success('Chat renamed.', 'Chat Folders');
@@ -957,7 +960,7 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
     pinButton.classList.add('chatFoldersPinAction');
     actions.append(
         pinButton,
-        actionButton('fa-pen', 'Rename chat', () => renameChat(folder, chat)),
+        actionButton('fa-pen', 'Rename chat', () => renameChat(folder, chat, { surface, fromPinned: flat })),
         actionButton('fa-trash-can', 'Delete chat', () => deleteChat(folder, chat)),
     );
     const cells = { name, lore, messages, date };
@@ -1580,11 +1583,12 @@ function currentChatRef() {
     return key ? { key, name } : null;
 }
 
-// The welcome screen marks the last opened chat. Remember it across page reloads,
-// but only bring it into view after leaving a chat.
+// Keep the last opened chat across reloads. A rename in the main list takes
+// precedence there until another chat opens, without changing that history.
 let lastChat;
+let renamedChat;
 let inChat = false;
-let leftChat = false;
+let revealOnWelcome = false;
 
 function rememberChat(ref) {
     lastChat = ref;
@@ -1600,21 +1604,27 @@ function lastChatRef() {
 
 function trackChat() {
     const current = currentChatRef();
-    if (current) rememberChat(current);
-    leftChat = !current && (inChat || leftChat);
+    if (current) {
+        renamedChat = null;
+        rememberChat(current);
+    }
+    revealOnWelcome = !current && (inChat || revealOnWelcome);
     inChat = !!current;
 }
 
-/** The chat a list highlights: the open one, or the last one opened when the welcome screen is showing. */
+const welcomeChatRef = () => renamedChat ?? lastChatRef();
+
+/** The sidebar always follows the open chat. */
 function highlightedChat(surface) {
-    return currentChatRef() ?? (surface === 'welcome' ? lastChatRef() : null);
+    return currentChatRef() ?? (surface === 'welcome' ? welcomeChatRef() : null);
 }
 
-/** After leaving a chat, open the way to it on the welcome screen and scroll it to the middle, once. */
+/** Reveal the row once after leaving a chat or renaming it in the main list. */
 function revealLastChat(root) {
-    if (!leftChat || currentChatRef()) return;
-    leftChat = false;
-    const row = openPathTo(root, lastChatRef(), true);
+    if (!revealOnWelcome || currentChatRef()) return;
+    revealOnWelcome = false;
+    const row = openPathTo(root, welcomeChatRef(), { persist: true, preferPinned: renamedChat?.fromPinned });
+    if (renamedChat) row?.focus({ preventScroll: true });
     const box = row?.offsetParent && scrollBoxOf(root);
     if (!box) return;
     const at = row.getBoundingClientRect(), view = box.getBoundingClientRect();
@@ -1628,14 +1638,14 @@ function revealLastChat(root) {
 function revealCurrentChat(root, { center = false } = {}) {
     const current = currentChatRef();
     if (!current) return;
-    const row = openPathTo(root, current, false);
+    const row = openPathTo(root, current);
     if (row) scrollToCurrent(row, current, center);
 }
 
-function openPathTo(root, current, persist) {
+function openPathTo(root, current, { persist = false, preferPinned = true } = {}) {
     const apis = rootApis(root);
     const pinned = apis.get(PIN_FOLDER_KEY);
-    if (pinned?.box.classList.contains(CURRENT_FOLDER)) {
+    if (preferPinned && pinned?.box.classList.contains(CURRENT_FOLDER)) {
         pinned.setOpen(true, persist);
         return pinned.box.querySelector('.' + CURRENT_CHAT);
     }
