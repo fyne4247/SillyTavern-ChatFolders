@@ -18,7 +18,7 @@ import { attachPreview } from './chat-previews.mjs';
 import { createForkLoader } from './fork-points.mjs';
 import { createRowGestureCoordinator, syncBranchAriaExpanded } from './row-gestures.js';
 import { COLUMN_SCOPES } from './column-layout.mjs';
-import { columnSurface, createColumnController } from './column-controls.mjs';
+import { createColumnController } from './column-controls.mjs';
 import { dateCell } from './date-cell.mjs';
 import { CREATE, NONE, orderedLorebookOptions } from './lorebook-options.mjs';
 import {
@@ -34,6 +34,7 @@ const LS_KEY = 'SillyTavern-ChatFolders.expanded';
 const LAST_KEY = 'SillyTavern-ChatFolders.lastChat';
 const ENHANCED = 'chatfolders-on'; // class added to .welcomePanel while our list replaces the original
 const ROOT_CLASS = 'chatfolders-root';
+const surfaceOf = (root) => root.classList.contains('chatfolders-sidebar') ? 'sidebar' : 'welcome';
 
 function ensureStartupStyle() {
     if (document.getElementById('chatfolders-startup-style')) return;
@@ -110,7 +111,7 @@ function sortHeaderButton(label, ascending, descending, defaultMode, current, on
     return button;
 }
 
-function sortHeaderRow(scope, current, onChange, surface, branchControl = null) {
+function sortHeaderRow(scope, current, onChange, branchControl = null) {
     const row = el('div', `chatFoldersSortRow chatFoldersSortRow-${scope === 'pinned' ? 'chats' : scope}`);
     const cells = {};
     for (const column of COLUMN_SCOPES[scope].columns) {
@@ -119,17 +120,25 @@ function sortHeaderRow(scope, current, onChange, surface, branchControl = null) 
             cell.classList.add('chatFoldersBranchHeading');
             cell.append(branchControl);
         }
-        cell.append(sortHeaderButton(column.label, ...column.sort, current, onChange, column.compactLabel), columns.resizeHandle(surface, scope, column));
+        cell.append(sortHeaderButton(column.label, ...column.sort, current, onChange, column.compactLabel), columns.resizeHandle(scope, column));
         cells[column.id] = cell;
     }
     const actions = el('span', 'chatFoldersSortSpacer');
     actions.setAttribute('aria-hidden', 'true');
-    columns.attachRow(row, surface, scope, cells, actions);
+    columns.attachRow(row, scope, cells, actions);
     return row;
 }
 
 function syncSortHeader(row, current) {
-    for (const button of row.querySelectorAll('.chatFoldersSortButton')) syncSortButton(button, current);
+    for (const button of row?.querySelectorAll('.chatFoldersSortButton') ?? []) syncSortButton(button, current);
+}
+
+/** The sidebar has room for a name and a date. Everything else stays on the main list. */
+function attachCells(row, surface, scope, cells, actions) {
+    if (surface !== 'sidebar') { columns.attachRow(row, scope, cells, actions); return; }
+    row.classList.add('chatFoldersCompact');
+    actions.classList.add('chatFoldersCompactActions');
+    row.append(cells.name, cells.date, actions);
 }
 
 function setSharedChatSort(value) {
@@ -767,7 +776,7 @@ function renderPinned(root, folders, expanded = loadExpanded()) {
             walk(folder.chats);
         }
     }
-    if (entries.length) root.querySelector(':scope > .chatFoldersSortRow-folders')?.after(renderPinnedFolder(entries, expanded, rootApis(root), columnSurface(root)));
+    if (entries.length) root.querySelector(':scope > .chatFoldersFolder')?.before(renderPinnedFolder(entries, expanded, rootApis(root), surfaceOf(root)));
     updateFloat();
 }
 
@@ -890,6 +899,7 @@ function updateAllButton(box, button, folder) {
 }
 
 function renderChat(folder, chat, depth, flat = false, surface = 'welcome', parent = null) {
+    const compact = surface === 'sidebar';
     const original = !flat && !!chat.summary;
     const kids = flat || original ? [] : chat.children;
     const row = el('div', 'chatFoldersChat');
@@ -900,9 +910,10 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
     row.dataset.chatName = chat.name;
     row.dataset.chatDate = fmtLong(chat.ms);
     row.dataset.pinKey = pinKeyOf(pinOf(folder, chat));
+    const about = [chat.name, fmtLong(chat.ms), ...(compact ? [`Messages: ${chat.count}`] : [])].join('\n');
     row.title = kids.length
-        ? `${chat.name}\n${fmtLong(chat.ms)}\nClick the name or double-click to open chat; click elsewhere to expand branches. Press Space to toggle; Enter to open.`
-        : `${chat.name}\n${fmtLong(chat.ms)}\nClick or press Enter to open chat.`;
+        ? `${about}\nClick the name or double-click to open chat; click elsewhere to expand branches. Press Space to toggle; Enter to open.`
+        : `${about}\nClick or press Enter to open chat.`;
     const name = el('div', 'chatFoldersChatName');
     const nameContent = el('div', 'chatFoldersChatNameContent');
     name.append(nameContent);
@@ -921,7 +932,7 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
     if (!flat && (chat.children.length || !parent)) nameContent.append(branchSymbols.button(folder, chat));
     if (flat) nameContent.append(pinnedAvatar(folder), el('strong', 'chatFoldersPinnedChar', folder.name), el('span', '', '–'));
     // The name always opens the chat, so a chat with branches doesn't need a double-click.
-    const label = (original || parent) && settings().shortenChatTitles ? branchTitle(folder.name, chat.name, original) : chat.name;
+    const label = (original || parent || compact) && settings().shortenChatTitles ? branchTitle(folder.name, chat.name, original) : chat.name;
     const link = el('button', 'chatFoldersChatLink' + (!flat && !parent && !original ? ' chatFoldersTopTitle' : ''), label);
     link.type = 'button';
     link.title = `Open ${chat.name}`;
@@ -934,7 +945,7 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
     });
     nameContent.append(link);
     if (original && label !== chat.name) nameContent.append(el('span', 'chatFoldersSummaryTitle', branchTitle(folder.name, chat.name)));
-    const lore = folder.kind === 'character'
+    const lore = folder.kind === 'character' && !compact
         ? lorebookSelect(chat.lorebook, 'Chat lorebook', chat.name, (n) => setChatLorebook(folder, chat, n), { folder, chat })
         : el('span');
     const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', chat.count, 'Messages');
@@ -958,7 +969,7 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
             cells.fork.append(reference);
         }
     }
-    columns.attachRow(row, surface, flat ? 'pinned' : 'chats', cells, actions);
+    attachCells(row, surface, flat ? 'pinned' : 'chats', cells, actions);
     setPinMark(row, pinnedNow.has(row.dataset.pinKey));
     const current = highlightedChat(surface);
     row.classList.toggle(CURRENT_CHAT, current?.key === folder.key && current.name === chat.name);
@@ -1012,7 +1023,7 @@ function renderSummary(folder, chat, node, surface) {
     name.append(caret, branchSymbols.button(folder, chat), toggle);
     const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', count, 'All messages, including the original and shared history in each chat');
     const date = dateCell(ms);
-    columns.attachRow(row, surface, 'chats', { name, lore: el('span'), fork: el('span'), messages, date }, el('span'));
+    attachCells(row, surface, 'chats', { name, lore: el('span'), fork: el('span'), messages, date }, el('span'));
     row.addEventListener('click', event => {
         if (event.detail > 1) return;
         setBranchOpen(folder, chat, node, !node.classList.contains('open'));
@@ -1031,12 +1042,13 @@ function createForkWatcher(folder, sortMode) {
 
     function watch(parent, body, nodes) {
         if (parent.children.every(chat => chat.fork !== undefined)) return;
-        const links = new Map([...nodes].map(([chat, node]) => [chat, node.firstElementChild.querySelector('.chatFoldersForkLink')]));
+        const links = new Map([...nodes].map(([chat, node]) => [chat, node.querySelector(':scope > .chatFoldersChat .chatFoldersForkLink')]));
+        if (!byFork && [...links.values()].includes(null)) return; // the sidebar shows no references
         const targets = byFork ? [body] : [...links.values()];
         const active = () => body.isConnected && !!body.closest('.chatFoldersFolder.open')
             && !body.closest('.chatFoldersBranchNode:not(.open)') && (byFork || !targets[0].parentElement.hidden);
         let busy = false;
-        const update = chat => links.get(chat).dispatchEvent(new Event('cf-symbol-change'));
+        const update = chat => links.get(chat)?.dispatchEvent(new Event('cf-symbol-change'));
         const load = async () => {
             if (busy || !active()) return;
             busy = true;
@@ -1135,11 +1147,11 @@ function renderFolder(folder, expandedState, apis, surface) {
     const carets = el('span', 'chatFoldersCarets');
     carets.append(caret);
     const info = el('div', 'chatFoldersInfo');
-    info.title = folder.name;
+    info.title = `${folder.name}\nChats: ${folder.count}\nMessages: ${folder.messages}`;
     info.append(el('strong', 'chatFoldersName', folder.name));
     if (folder.kind === 'group') info.append(el('small', 'chatFoldersTag', 'group'));
-    if (folder.kind === 'character') for (const t of characterLoreTags(folder)) info.append(t);
-    const lore = folder.kind === 'character'
+    if (folder.kind === 'character') for (const t of surface === 'sidebar' ? [] : characterLoreTags(folder)) info.append(t);
+    const lore = folder.kind === 'character' && surface !== 'sidebar'
         ? lorebookSelect(primaryBook(folder), 'Character lorebook (every chat with this character)', folder.name, (n) => setCharacterLorebook(folder, n), { folder })
         : el('span');
     const date = dateCell(folder.lastMs);
@@ -1163,7 +1175,7 @@ function renderFolder(folder, expandedState, apis, surface) {
     identity.setAttribute('role', 'button');
     const actions = el('div', 'chatFoldersFolderActions');
     actions.append(folderPin);
-    columns.attachRow(head, surface, 'folders', { name: identity, lore, threads, messages, date }, actions);
+    attachCells(head, surface, 'folders', { name: identity, lore, threads, messages, date }, actions);
     const onAll = (event) => {
         event.stopPropagation();
         event.preventDefault();
@@ -1191,8 +1203,8 @@ function renderFolder(folder, expandedState, apis, surface) {
     let filled = false;
     let watcher;
     const fill = () => {
-        if (!sortHead) {
-            sortHead = sortHeaderRow('chats', sortMode, setSharedChatSort, surface, folderHasBranches(folder) ? allButton : null);
+        if (!sortHead && surface !== 'sidebar') {
+            sortHead = sortHeaderRow('chats', sortMode, setSharedChatSort, folderHasBranches(folder) ? allButton : null);
             body.prepend(sortHead);
         }
         const expanded = loadExpanded();
@@ -1233,7 +1245,7 @@ function renderFolder(folder, expandedState, apis, surface) {
     identity.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
     box.append(head, body);
     setOpen(!!expandedState[folder.key], false);
-    apis.set(folder.key, { setOpen, applyChatSort, box, folder, dispose: () => watcher?.disconnect() });
+    apis.set(folder.key, { setOpen, applyChatSort, box, folder, syncAll: () => updateAllButton(box, allButton, folder), dispose: () => watcher?.disconnect() });
     return box;
 }
 
@@ -1267,18 +1279,18 @@ function renderPinnedFolder(entries, expandedState, apis, surface) {
     const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', chats.reduce((n, c) => n + c.count, 0), 'Total messages');
     const identity = el('div', 'chatFoldersFolderIdentity');
     identity.append(carets, icon, info);
-    columns.attachRow(head, surface, 'folders', { name: identity, lore: el('span'), threads, messages, date }, el('span'));
+    attachCells(head, surface, 'folders', { name: identity, lore: el('span'), threads, messages, date }, el('span'));
 
     const body = el('div', 'chatFoldersBody');
     const tree = el('div', 'chatFoldersTree');
     let sortMode = settings().pinnedSort || 'name-asc';
-    const sortHead = sortHeaderRow('pinned', sortMode, (value) => {
+    const sortHead = surface === 'sidebar' ? '' : sortHeaderRow('pinned', sortMode, (value) => {
         settings().pinnedSort = value;
         saveSettingsDebounced();
         for (const [key, api] of liveApis()) {
             if (!api.folder) api.applyChatSort(value);
         }
-    }, surface);
+    });
     body.append(sortHead, tree);
     let filled = false;
     const fill = () => {
@@ -1296,7 +1308,7 @@ function renderPinnedFolder(entries, expandedState, apis, surface) {
     };
     const applyChatSort = (value) => {
         sortMode = CHAT_SORTS.includes(value) ? value : 'recent';
-        syncSortHeader(sortHead, sortMode);
+        if (sortHead) syncSortHeader(sortHead, sortMode);
         if (filled) fill();
     };
     const setOpen = (open, persist) => {
@@ -1348,13 +1360,31 @@ function forgetList(root) {
     pinHosts.delete(root);
 }
 
+/** Folder headings. Sorting here reorders every list on screen, including the sidebar. */
+function folderSortHeader() {
+    const head = sortHeaderRow('folders', settings().folderSort, (value) => {
+        const s = settings();
+        s.folderSort = FOLDER_SORTS.includes(value) ? value : 'recent';
+        saveSettingsDebounced();
+        syncSortHeader(head, s.folderSort);
+        for (const [root, folders] of pinHosts) {
+            for (const folder of orderedFolders(folders, s.folderSort)) {
+                const api = folderApis.get(root)?.get(folder.key);
+                if (api) root.append(api.box);
+            }
+        }
+    });
+    return head;
+}
+
 function renderInto(root, folders) {
     rowGestures.dispose();
     for (const old of folderApis.keys()) if (!old.isConnected || old === root) forgetList(old);
     const apis = new Map();
     folderApis.set(root, apis);
-    const surface = columnSurface(root);
-    root.replaceChildren(columns.prepareRoot(root));
+    const surface = surfaceOf(root);
+    // The sidebar only needs somewhere for the floating buttons to sit.
+    root.replaceChildren(surface === 'sidebar' ? el('div', 'chatFoldersFloatSpace') : columns.prepareRoot(root));
     const st = loadExpanded();
     if (st.__expandAll) {
         for (const folder of folders) st[folder.key] = 1;
@@ -1362,17 +1392,7 @@ function renderInto(root, folders) {
         delete st.__expandAll;
         saveExpanded(st);
     }
-    const folderSortHead = sortHeaderRow('folders', settings().folderSort, (value) => {
-        const s = settings();
-        s.folderSort = FOLDER_SORTS.includes(value) ? value : 'recent';
-        saveSettingsDebounced();
-        syncSortHeader(folderSortHead, s.folderSort);
-        for (const folder of orderedFolders(folders, s.folderSort)) {
-            const api = apis.get(folder.key);
-            if (api) root.append(api.box);
-        }
-    }, surface);
-    root.append(folderSortHead);
+    if (surface !== 'sidebar') root.append(folderSortHeader());
     pinHosts.set(root, folders);
     pinnedNow = pinnedKeys();
     if (!folders.length) { root.append(el('div', 'chatFoldersEmpty', 'No chats')); applyFloatPosition(); return; }
@@ -1458,6 +1478,7 @@ function enhance(panel) {
 }
 
 // ---- Chat Top Bar sidebar hook ----
+// A compact copy of the main list: same folders, order and open state, with names and short dates only.
 // third-party/Extension-TopInfoBar adds #extensionSideBar (current character's chats only) and toggles its
 // "visible" class. While it's open, our folders take the place of its list; its own list stays underneath, hidden.
 const SIDEBAR_ID = 'extensionSideBar';
@@ -1690,7 +1711,7 @@ const FLOAT_KEY = 'SillyTavern-ChatFolders.floatPosition';
 const FLOAT_SIZE = 32;
 const FLOAT_MARGIN = 12;
 const FLOAT_HOME_INSET = 4; // default spot: just inside the top-left corner of the Recent Chats list
-const FLOAT_HOME_CLASS = 'chatfolders-float-home'; // on <body> while the button sits at its default spot
+const FLOAT_HOME_CLASS = 'chatfolders-float-home'; // on the list whose corner holds the buttons at their default spot
 let floatButton = null;
 let floatDrag = null;
 let floatFrame = 0;
@@ -1730,7 +1751,9 @@ function scrollAnchors() {
 
 function restoreScrollAnchors(anchors) {
     for (const { box, row, at } of anchors) {
-        if (row.isConnected) box.scrollTop += row.getBoundingClientRect().top - at;
+        // A row that was folded away gives its place to the family it is in.
+        const shown = row.offsetParent ? row : row.closest('.chatFoldersFamily')?.firstElementChild;
+        if (shown?.offsetParent) box.scrollTop += shown.getBoundingClientRect().top - at;
     }
 }
 
@@ -1761,15 +1784,45 @@ function setEveryFolder(open) {
     updateFloat();
 }
 
+/** Branch families in the open folders. While a chat is open, the ones leading to it always stay open. */
+function visibleBranches() {
+    const chatOpen = !!currentChatRef();
+    return liveApis().filter(([, api]) => api.folder && api.box.classList.contains('open'))
+        .flatMap(([, api]) => branchNodes(api.box))
+        .filter(node => !(chatOpen && node.querySelector('.' + CURRENT_CHAT)));
+}
+
+/** Open or close the branches of every folder. Closed folders stay closed and show the change once opened. */
+function setEveryBranch(open) {
+    const anchors = scrollAnchors();
+    for (const [, api] of liveApis()) {
+        if (!api.folder) continue;
+        setAllBranches(api.box, api.folder, open);
+        api.syncAll();
+    }
+    if (sidebarRoot?.isConnected) revealCurrentChat(sidebarRoot);
+    restoreScrollAnchors(anchors);
+    updateFloat();
+}
+
 function updateFloat() {
     if (!floatButton) return;
     const open = anyFolderOpen();
-    const icon = floatButton.querySelector('i');
+    const folderButton = floatButton.querySelector('.chatFoldersFloatFolders');
+    const icon = folderButton.querySelector('i');
     icon.classList.toggle('fa-folder-minus', open);
     icon.classList.toggle('fa-folder-plus', !open);
     const action = open ? 'Collapse all folders' : 'Expand all folders';
-    floatButton.title = `${action}. Drag to move.`;
-    floatButton.setAttribute('aria-label', action);
+    folderButton.title = `${action}. Drag to move.`;
+    folderButton.setAttribute('aria-label', action);
+    const branchButton = floatButton.querySelector('.chatFoldersFloatBranches');
+    const branches = visibleBranches();
+    const branchesOpen = branches.some(node => node.classList.contains('open'));
+    const branchAction = branchesOpen ? 'Collapse all branches' : 'Expand all branches';
+    branchButton.setAttribute('aria-disabled', String(!branches.length));
+    branchButton.querySelector('span').textContent = branchesOpen ? '−' : '+';
+    branchButton.title = branches.length ? `${branchAction}. Drag to move.` : 'Open a folder with branches to expand them. Drag to move.';
+    branchButton.setAttribute('aria-label', branchAction);
 }
 
 function readFloatPosition() {
@@ -1782,15 +1835,14 @@ function readFloatPosition() {
     }
 }
 
-function homeFloatPosition() {
-    const list = document.querySelector('.' + ROOT_CLASS);
-    if (!list?.isConnected) return null;
+function homeFloatPosition(list) {
+    if (!list) return null;
     const rect = list.getBoundingClientRect();
     return { left: rect.left + FLOAT_HOME_INSET, top: rect.top + FLOAT_HOME_INSET };
 }
 
 function clampFloat(position) {
-    const maxLeft = Math.max(FLOAT_MARGIN, window.innerWidth - FLOAT_SIZE - FLOAT_MARGIN);
+    const maxLeft = Math.max(FLOAT_MARGIN, window.innerWidth - (floatButton?.offsetWidth || FLOAT_SIZE) - FLOAT_MARGIN);
     const maxTop = Math.max(FLOAT_MARGIN, window.innerHeight - FLOAT_SIZE - FLOAT_MARGIN);
     const left = Number.isFinite(Number(position?.left)) ? Number(position.left) : FLOAT_MARGIN;
     const top = Number.isFinite(Number(position?.top)) ? Number(position.top) : FLOAT_MARGIN;
@@ -1803,10 +1855,12 @@ function clampFloat(position) {
 function applyFloatPosition() {
     if (!floatButton) return;
     const saved = readFloatPosition();
-    const home = saved ? null : homeFloatPosition();
-    document.body.classList.toggle(FLOAT_HOME_CLASS, !!home);
+    const lists = [...document.querySelectorAll('.' + ROOT_CLASS)];
     // Expand/collapse only means something while the folder list is on screen.
-    floatButton.hidden = !settings().showFloat || !document.querySelector('.' + ROOT_CLASS)?.isConnected;
+    floatButton.hidden = !settings().showFloat || !lists.length;
+    // Only the list the buttons sit on makes room for them.
+    for (const list of lists) list.classList.toggle(FLOAT_HOME_CLASS, !saved && !floatButton.hidden && list === lists[0]);
+    const home = saved ? null : homeFloatPosition(lists[0]);
     const position = clampFloat(saved || home || {});
     floatButton.style.left = `${position.left}px`;
     floatButton.style.top = `${position.top}px`;
@@ -1844,16 +1898,31 @@ function onFloatUp() {
 
 function ensureFloat() {
     if (floatButton) return floatButton;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.id = 'chatfolders-float';
-    button.className = 'chatfolders-float interactable';
-    button.append(Object.assign(el('i', 'fa-solid fa-folder-plus'), { ariaHidden: 'true' }));
-    button.addEventListener('pointerdown', (event) => {
+    // Both buttons move together.
+    const group = el('div', 'chatfolders-float');
+    group.id = 'chatfolders-float';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Expand or collapse');
+    const floatAction = (cls, icon, run) => {
+        const button = el('button', `chatFoldersFloatButton interactable ${cls}`);
+        button.type = 'button';
+        button.append(Object.assign(el('i', `fa-solid ${icon}`), { ariaHidden: 'true' }));
+        button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (group.dataset.dragged !== 'true' && button.getAttribute('aria-disabled') !== 'true') run();
+        });
+        group.append(button);
+        return button;
+    };
+    floatAction('chatFoldersFloatFolders', 'fa-folder-plus', () => setEveryFolder(!anyFolderOpen()));
+    floatAction('chatFoldersFloatBranches', 'fa-code-branch', () => setEveryBranch(!visibleBranches().some(node => node.classList.contains('open'))))
+        .append(Object.assign(el('span', '', '+'), { ariaHidden: 'true' }));
+    group.addEventListener('pointerdown', (event) => {
         if (event.button !== undefined && event.button !== 0) return;
         event.preventDefault();
         event.stopPropagation();
-        const rect = button.getBoundingClientRect();
+        const rect = group.getBoundingClientRect();
         floatDrag = {
             offsetX: event.clientX - rect.left,
             offsetY: event.clientY - rect.top,
@@ -1864,14 +1933,8 @@ function ensureFloat() {
         document.addEventListener('pointermove', onFloatMove);
         document.addEventListener('pointerup', onFloatUp);
     });
-    button.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (button.dataset.dragged === 'true') return;
-        setEveryFolder(!anyFolderOpen());
-    });
-    document.body.append(button);
-    floatButton = button;
+    document.body.append(group);
+    floatButton = group;
     applyFloatPosition();
     updateFloat();
     window.addEventListener('resize', applyFloatPosition);
@@ -1880,7 +1943,7 @@ function ensureFloat() {
         if (floatFrame) return;
         floatFrame = requestAnimationFrame(() => { floatFrame = 0; applyFloatPosition(); });
     }, { passive: true });
-    return button;
+    return group;
 }
 
 function addSettingsUi() {
@@ -1902,13 +1965,13 @@ function addSettingsUi() {
                 ${check('chatfolders_short_titles', 'Shorten automatic chat titles')}
                 <small>Use shorter labels for SillyTavern’s timestamped titles in branch trees. Custom titles and filenames stay unchanged.</small>
                 <div class="chatfolders-setting-row">
-                    ${check('chatfolders_float', 'Enable Expand All Button')}
-                    <button type="button" class="menu_button" id="chatfolders_float_reset" title="Move the Expand All button back to its default position">Reset Position</button>
+                    ${check('chatfolders_float', 'Enable Expand All Buttons')}
+                    <button type="button" class="menu_button" id="chatfolders_float_reset" title="Move the Expand All buttons back to their default position">Reset Position</button>
                 </div>
                 <hr>
                 <b class="chatfolders-settings-heading">Chat Top Bar</b>
                 ${check('chatfolders_sidebar', 'Sidebar override')}
-                <small>Show every chat as folders in the Chat Top Bar sidebar, instead of only the current character's chats.</small>
+                <small>Show every chat as folders in the Chat Top Bar sidebar, instead of only the current character's chats. It follows the order of the main list.</small>
                 <hr>
                 <b class="chatfolders-settings-heading">Memory Books Integration</b>
                 ${check('chatfolders_renamemb', 'Rename chat-linked lorebooks')}

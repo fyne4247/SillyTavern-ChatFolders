@@ -28,10 +28,9 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             .fa-solid { display: inline-block; width: 1em; } .fa-solid::after { content: '•'; }
             .avatar { width: 50px; height: 50px; flex-grow: 1; }
             ${read('./style.css')}
-        </style><div id="welcome" class="chatfolders-root" style="width: 1094px"></div>
-        <div id="sidebar" class="chatfolders-root chatfolders-sidebar" style="width: 270px"></div>`);
+        </style><div id="welcome" class="chatfolders-root" style="width: 1094px"></div>`);
         await page.evaluate(async ({ controlsUrl, layoutUrl, dateUrl, rendering }) => {
-            const { createColumnController, columnSurface } = await import(controlsUrl);
+            const { createColumnController } = await import(controlsUrl);
             const { COLUMN_SCOPES } = await import(layoutUrl);
             let store = { folderSort: 'name-asc', chatSort: 'recent', pinnedSort: 'name-desc' };
             const log = [];
@@ -63,7 +62,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             const { el, sortHeaderRow, renderChat } = eval('"use strict";\n' + rendering + '\n({ el, sortHeaderRow, renderChat });');
             const folder = { kind: 'character', key: 'c:example', name: 'Example character' };
             const row = (surface, scope, root) => {
-                const header = sortHeaderRow(scope, 'recent', value => log.push(value), surface);
+                const header = sortHeaderRow(scope, 'recent', value => log.push(value));
                 root.append(header);
                 if (scope === 'folders') {
                     const data = el('div', 'chatFoldersHeader');
@@ -72,7 +71,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
                     const info = el('div', 'chatFoldersInfo', 'Synthetic group');
                     identity.append(el('i', 'chatFoldersCarets fa-solid'), el('div', 'avatar'), info);
                     cells.name = identity;
-                    columns.attachRow(data, surface, scope, cells, el('span'));
+                    columns.attachRow(data, scope, cells, el('span'));
                     root.append(data);
                 } else {
                     root.append(renderChat(folder, { name: 'Mock parent chat', children: [], ms: 1, count: 12 }, 0, scope === 'pinned', surface));
@@ -81,7 +80,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             };
             const render = () => {
                 for (const root of document.querySelectorAll('.chatfolders-root')) {
-                    const surface = columnSurface(root);
+                    const surface = 'welcome';
                     root.replaceChildren(columns.prepareRoot(root));
                     for (const scope of Object.keys(COLUMN_SCOPES)) row(surface, scope, root);
                 }
@@ -95,7 +94,6 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
                 + section('function renderChat(', 'function renderTree('),
         });
         const welcome = page.locator('#welcome');
-        const sidebar = page.locator('#sidebar');
         const defaultWidths = root => root.evaluate(node => {
             const width = id => node.querySelector('.chatFoldersSortRow > [data-cf-column="' + id + '"]').getBoundingClientRect().width;
             return [width('threads'), width('fork')];
@@ -106,10 +104,9 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         const [narrowThreads, narrowFork] = await defaultWidths(welcome);
         assert.ok(narrowThreads < wideThreads);
         assert.equal(narrowFork, narrowThreads);
-        assert.deepEqual(await defaultWidths(sidebar), [narrowThreads, narrowThreads]);
         // Wrapped rows line up too, including pinned ones.
-        for (const root of [welcome, sidebar]) {
-            const spreads = await root.evaluate(node => ['threads', 'messages', 'date'].map(id => {
+        {
+            const spreads = await welcome.evaluate(node => ['threads', 'messages', 'date'].map(id => {
                 const lefts = [...node.querySelectorAll(`[data-cf-scope] > :is([data-cf-column="${id}"]${id === 'threads' ? ', [data-cf-column="fork"]' : ''})`)]
                     .map(cell => cell.getBoundingClientRect().left);
                 return Math.max(...lefts) - Math.min(...lefts);
@@ -298,19 +295,6 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         }
         assert.ok(await welcome.evaluate(node => node.scrollWidth <= node.clientWidth));
         assert.ok(await branch.locator('.chatFoldersChatLink').evaluate(node => node.getBoundingClientRect().width > 20));
-        await sidebar.getByRole('button', { name: 'Customize sidebar columns' }).click();
-        const sidebarPanel = sidebar.locator('.chatFoldersColumnPanel');
-        await sidebarPanel.getByRole('combobox', { name: 'List to customize' }).selectOption('chats');
-        assert.equal(await sidebarPanel.getByRole('checkbox', { name: 'Lorebook' }).isChecked(), false);
-        await sidebarPanel.getByRole('checkbox', { name: 'Lorebook' }).check();
-        assert.equal(await sidebarPanel.getByRole('checkbox', { name: 'Messages' }).isChecked(), true);
-        const sidebarRow = sidebar.locator('.chatFoldersChat[data-cf-scope="chats"]').last();
-        assert.equal(await sidebarRow.locator('[data-cf-column="lore"]').isVisible(), true);
-        assert.ok(await sidebarRow.locator('.chatFoldersChatLink').evaluate(node => node.getBoundingClientRect().width > 20));
-        assert.ok(await sidebarRow.evaluate(node => node.scrollWidth <= node.clientWidth));
-        assert.ok(await sidebar.evaluate(node => node.scrollWidth <= node.clientWidth));
-        await sidebarPanel.getByRole('combobox', { name: 'List to customize' }).press('Escape');
-        assert.equal(await sidebarPanel.isVisible(), false);
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

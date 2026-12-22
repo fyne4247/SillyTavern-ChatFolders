@@ -17,14 +17,14 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
   - Chats: Branch (name), Lorebook, Forked from, Messages, Last active
   - Lorebook sorts A–Z or Z–A with "None" last, then by name, so characters from the same world end up together
   - The chat sort is shared by every folder
-- **Customizable columns** with widths shared by folders, chats and pinned conversations, so they stay lined up. Threads and Fork resize together, and pinned chats leave that space blank. Each list keeps its own order and visibility. The Chat Top Bar sidebar has its own saved layouts.
+- **Customizable columns** with widths shared by folders, chats and pinned conversations, so they stay lined up. Threads and Fork resize together, and pinned chats leave that space blank. Each list keeps its own order and visibility.
 - **Dates that fit the column.** As Last active gets narrower, dates go from “Monday, December 21, 2026” to “Dec 21, 2026”, “12/21/2026” and “12/21” (with the year added for earlier years). The order follows your browser's language. Hover over a date for the full date and time.
 - **Lorebook dropdowns** for each character and each chat, including "Create new…". A character's extra books are shown as tags.
 - **Rename and delete** chats from the list.
-- **Expand/collapse all**: a button per folder for its branches, and a floating button for every folder. The floating button can be dragged anywhere and remembers where you put it.
+- **Expand/collapse all**: a button per folder for its branches, and two floating buttons: one for every folder and one for every branch. Drag either to move both; they remember where you put them. Expanding all branches leaves closed folders closed and shows their branches once you open them.
 - Open/closed folders are remembered between visits.
 - **Returns to your last chat:** when you leave a chat, the list opens its folder, scrolls to it and highlights it. The highlight stays until you open another chat.
-- **Chat Top Bar sidebar:** if you use the [Chat Top Bar](https://github.com/SillyTavern/Extension-TopInfoBar) extension, its sidebar shows every chat as folders instead of only the current character's chats. The open chat is highlighted and its folder opens on its own.
+- **Chat Top Bar sidebar:** if you use the [Chat Top Bar](https://github.com/SillyTavern/Extension-TopInfoBar) extension, its sidebar shows every chat as folders instead of only the current character's chats. The open chat is highlighted and its folder opens on its own. The sidebar is a compact version of the main list: one line per chat with its name and a short date, in the order set by the main list's column headings. Hover over a chat to pin, rename or delete it.
 - Optional [Memory Books](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) integration (see below).
 
 ## Installation
@@ -39,11 +39,11 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
 - Click a **branch summary** to expand it. The original chat comes first. Each real chat keeps its own lorebook, pin, rename and delete controls. Automatic titles are shortened by default. Hover over a name to see the full filename.
 - Click a **chat's name** to open it. On a nested parent, click the chevron or the rest of the row to toggle its branches. A double-click on the row opens the chat. With the chat name focused, Space toggles and Enter opens.
 - Click a **column header** to sort by it; click again to reverse.
-- Click **Columns** above the folder list (or in the Chat Top Bar sidebar). Choose the list you want to customize. Check or uncheck columns, use the up/down buttons to reorder them, and enter widths in pixels. Leave a width blank for automatic sizing. Names and row actions always stay available.
+- Click **Columns** above the folder list. Choose the list you want to customize. Check or uncheck columns, use the up/down buttons to reorder them, and enter widths in pixels. Leave a width blank for automatic sizing. Names and row actions always stay available.
 - Drag the small divider next to a column heading to resize it. Nearby columns may adjust to keep the row fitted as you drag. With the divider focused, Left/Right adjust its width and Home restores automatic sizing. Double-clicking a divider also restores its automatic width.
-- Column preferences are saved automatically. **Reset this list** restores its original order, visibility and automatic widths, including the sidebar's compact defaults. Resetting widths in one list resets them in the others on that surface. Columns shrink to stay on one line when the list gets narrower, and wrap in very narrow lists.
+- Column preferences are saved automatically. **Reset this list** restores its original order, visibility and automatic widths. Resetting widths in one list resets them in the others. Columns shrink to stay on one line when the list gets narrower, and wrap in very narrow lists.
 - Use the **thumbtack** on a chat to pin or unpin it.
-- Drag the **floating folder button** to move it; click it to expand or collapse everything.
+- Drag the **floating buttons** to move them; click one to expand or collapse all folders or all branches.
 
 ## Reading a branch family
 
@@ -74,8 +74,8 @@ In **Extensions → Chat Folders**:
 | Enable Chat Folders | On | Off brings back SillyTavern's normal list |
 | Enable Pinned Folder | On | Hide the Pinned folder (pins themselves are kept) |
 | Shorten automatic chat titles | On | Show shorter labels for SillyTavern’s timestamped titles in branch trees. Turn this off to show the full titles in Recent Chats and the sidebar. Custom titles and filenames stay unchanged. |
-| Enable Expand All Button | On | Hide the floating button |
-| Reset Position | | Puts the floating button back in the corner of the list |
+| Enable Expand All Buttons | On | Hide the floating buttons |
+| Reset Position | | Puts the floating buttons back in the corner of the list |
 | Sidebar override | On | Chat Top Bar only: show the folders in its sidebar |
 | Rename chat-linked lorebooks | On | Requires Memory Books; skips character-linked and shared books |
 | Auto-link Memory Books to chats | Asked when needed | Manual Lorebook Mode only; see below |
