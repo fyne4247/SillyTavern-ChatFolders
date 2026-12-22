@@ -27,7 +27,7 @@ test('branch families work with the column controls, sorting, keyboard and pins'
             const saveSettingsDebounced = () => localStorage.setItem('settings', JSON.stringify(extension_settings));
             const world_info = {}, world_names = ['Book'];
             const accountStorage = localStorage;
-            export { settings, renderInto, buildFolders, characters, addSettingsUi, primeWelcome, takeWelcomeRead, trackChat, revealLastChat };
+            export { settings, renderInto, buildFolders, characters, addSettingsUi, primeWelcome, takeWelcomeRead, trackChat, revealLastChat, ensureFloat };
             export function switchSidebar(name) {
                 window.testChat = name;
                 sidebarRoot = document.querySelector('aside');
@@ -146,6 +146,18 @@ test('branch families work with the column controls, sorting, keyboard and pins'
         await page.locator('.chatFoldersPinned .chatFoldersHeader').click();
         assert.equal((await page.locator('.chatFoldersPinned .chatFoldersChat .chatFoldersCount').textContent()).trim(), '25');
         assert.equal(await page.locator('.chatFoldersPinned .chatFoldersSummary').count(), 0);
+        const pinnedLefts = await page.evaluate(() => ['lore', 'messages', 'date'].map(id => [
+            ...document.querySelectorAll(`main > .chatFoldersSortRow > [data-cf-column="${id}"], main .chatFoldersPinned [data-cf-column="${id}"]`),
+        ].map(cell => cell.getBoundingClientRect().left)));
+        for (const lefts of pinnedLefts) {
+            assert.equal(lefts.length, 4);
+            assert.ok(Math.max(...lefts) - Math.min(...lefts) <= 1, `pinned columns line up: ${lefts}`);
+        }
+        const titleLeft = () => chat('Solo').locator('.chatFoldersTopTitle').evaluate(node => node.getBoundingClientRect().left);
+        const unpinned = await titleLeft();
+        await chat('Solo').locator('.chatFoldersPinAction').click();
+        assert.notEqual(await chat('Solo').locator('.chatFoldersPinMark').evaluate(node => getComputedStyle(node).display), 'none');
+        assert.equal(await titleLeft(), unpinned, 'a pin does not push the title over');
         await toggle.press('Enter');
         assert.equal(await chat('Main').isVisible(), false);
         await t.test('reopening retries failed parent and child reads while sorting available forks', async () => {
@@ -229,19 +241,73 @@ test('branch families work with the column controls, sorting, keyboard and pins'
             await option.check();
             await verify(true);
         });
+        await t.test('the sidebar is a compact list that follows the main list', async () => {
+            await page.evaluate(async () => {
+                localStorage.clear();
+                const { renderInto, buildFolders, characters, settings } = await import('/index.js');
+                characters.push({ name: 'Zed', avatar: 'Zed.png' });
+                settings().folderSort = 'name-asc';
+                settings().chatSort = 'recent';
+                const row = (name, avatar, last_mes, main_chat = '') => ({ file_name: name + '.jsonl', avatar, chat_items: 5, last_mes, chat_metadata: { main_chat } });
+                const rows = [row('Main', 'Test.png', 300), row('Alternate', 'Test.png', 200, 'Main'), row('Nested', 'Test.png', 100, 'Alternate'),
+                    row('Solo with a very long title that cannot possibly fit the sidebar', 'Test.png', 400), row('Other', 'Zed.png', 50)];
+                localStorage.setItem('SillyTavern-ChatFolders.expanded', JSON.stringify({ 'c:Test.png': 1 }));
+                document.querySelector('aside').style.width = '270px';
+                for (const root of document.querySelectorAll('.chatfolders-root')) renderInto(root, buildFolders(rows, { characters }));
+                const { ensureFloat } = await import('/index.js');
+                ensureFloat();
+            });
+            const side = page.locator('aside');
+            assert.equal(await side.locator('select, .chatFoldersSortRow, .chatFoldersColumnControls, .chatFoldersFork, .chatFoldersCount').count(), 0);
+            const folderNames = root => root.locator('.chatFoldersName').allTextContents();
+            const chatNames = root => root.locator('.chatFoldersBranchNode[data-chat]').evaluateAll(nodes => nodes.map(node => node.dataset.chat));
+            for (const label of ['Character', 'Messages']) {
+                await page.locator('main > .chatFoldersSortRow').getByRole('button', { name: new RegExp(label) }).first().click();
+                assert.deepEqual(await folderNames(side), await folderNames(page.locator('main')));
+            }
+            const before = await chatNames(side);
+            await page.locator('main .chatFoldersBody [data-sort-label="Last active"]').first().click();
+            assert.notDeepEqual(await chatNames(side), before);
+            assert.deepEqual(await chatNames(side), await chatNames(page.locator('main')));
+            const branches = page.locator('.chatFoldersFloatBranches');
+            const nested = root => root.locator('[data-chat-name="Nested"]');
+            assert.equal(await nested(side).isVisible(), false);
+            await branches.click();
+            assert.equal(await nested(side).isVisible(), true);
+            assert.equal(await nested(page.locator('main')).isVisible(), true);
+            assert.equal(await branches.getAttribute('aria-label'), 'Collapse all branches');
+            const fits = await side.evaluate(node => [...node.querySelectorAll('.chatFoldersCompact')].filter(row => row.offsetParent).every(row => {
+                const name = row.children[0].getBoundingClientRect(), date = row.children[1].getBoundingClientRect(), box = row.getBoundingClientRect();
+                return name.right <= date.left && date.right <= box.right && row.offsetHeight < 40 && date.width > 20;
+            }) && node.scrollWidth <= node.clientWidth);
+            assert.ok(fits, 'one line each: name, then date');
+            const pin = side.locator('[data-chat-name="Nested"] .chatFoldersPinAction');
+            await nested(side).hover();
+            assert.equal(await pin.evaluate(node => getComputedStyle(node.parentElement).opacity), '1');
+            if (process.env.CF_SIDE_SHOT) {
+                await page.addStyleTag({ content: ':root { --SmartThemeBodyColor: #dcc; --SmartThemeBorderColor: #46547a; --SmartThemeBlurTintColor: #1b2136; --cobalt30a: #2a4a9a55; --white30a: #ffffff30 } body { background: #1b2136; color: #dcc } .fa-chevron-right::after { content: "›" } .avatar img { background: #567 } .fa-pen::after { content: "✎" } .fa-trash-can::after { content: "x" } .fa-thumbtack::after { content: "p" } .fa-code-branch::after { content: "Y" } .fa-folder-minus::after { content: "F" }' });
+                await page.screenshot({ path: process.env.CF_SIDE_SHOT });
+            }
+            await branches.click();
+            assert.equal(await nested(side).isVisible(), false);
+            // Closed folders stay closed, and there is then nothing for the branch button to do.
+            await page.locator('.chatFoldersFloatFolders').click();
+            assert.equal(await branches.getAttribute('aria-disabled'), 'true');
+            await page.locator('#chatfolders-float').evaluate(node => node.remove());
+        });
         await t.test('reuses the early welcome read once and highlights sidebar chats without a fetch', async () => {
             let requests = 0;
             await page.route('**/api/chats/recent', route => route.fulfill({ json: [++requests] }));
             const result = await page.evaluate(async () => {
                 const { primeWelcome, takeWelcomeRead, switchSidebar } = await import('/index.js');
-                switchSidebar('Custom title');
+                switchSidebar('Nested');
                 const selected = document.querySelector('aside .chatFoldersCurrent')?.dataset.chatName;
                 primeWelcome();
                 switchSidebar(undefined);
                 primeWelcome();
                 return [selected, await takeWelcomeRead(), await takeWelcomeRead()];
             });
-            assert.deepEqual(result, ['Custom title', [1], [2]]);
+            assert.deepEqual(result, ['Nested', [1], [2]]);
             assert.equal(requests, 2);
         });
         await t.test('leaving a chat opens, centers and highlights it once on the welcome screen', async () => {

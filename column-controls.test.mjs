@@ -28,16 +28,15 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             .fa-solid { display: inline-block; width: 1em; } .fa-solid::after { content: '•'; }
             .avatar { width: 50px; height: 50px; flex-grow: 1; }
             ${read('./style.css')}
-        </style><div id="welcome" class="chatfolders-root" style="width: 1094px"></div>
-        <div id="sidebar" class="chatfolders-root chatfolders-sidebar" style="width: 270px"></div>`);
-        await page.evaluate(async ({ controlsUrl, layoutUrl, rendering }) => {
-            const { createColumnController, columnSurface } = await import(controlsUrl);
+        </style><div id="welcome" class="chatfolders-root" style="width: 1094px"></div>`);
+        await page.evaluate(async ({ controlsUrl, layoutUrl, dateUrl, rendering }) => {
+            const { createColumnController } = await import(controlsUrl);
             const { COLUMN_SCOPES } = await import(layoutUrl);
             let store = { folderSort: 'name-asc', chatSort: 'recent', pinnedSort: 'name-desc' };
             const log = [];
             const columns = createColumnController({ settings: () => store, save: () => log.push('save') });
             const fmtLong = value => String(value);
-            const fmtDate = () => 'Dec 21';
+            const { dateCell } = await import(dateUrl);
             const pinOf = (_folder, chat) => chat.name;
             const pinKeyOf = value => value;
             const highlightedChat = () => null;
@@ -63,7 +62,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             const { el, sortHeaderRow, renderChat } = eval('"use strict";\n' + rendering + '\n({ el, sortHeaderRow, renderChat });');
             const folder = { kind: 'character', key: 'c:example', name: 'Example character' };
             const row = (surface, scope, root) => {
-                const header = sortHeaderRow(scope, 'recent', value => log.push(value), surface);
+                const header = sortHeaderRow(scope, 'recent', value => log.push(value));
                 root.append(header);
                 if (scope === 'folders') {
                     const data = el('div', 'chatFoldersHeader');
@@ -72,7 +71,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
                     const info = el('div', 'chatFoldersInfo', 'Synthetic group');
                     identity.append(el('i', 'chatFoldersCarets fa-solid'), el('div', 'avatar'), info);
                     cells.name = identity;
-                    columns.attachRow(data, surface, scope, cells, el('span'));
+                    columns.attachRow(data, scope, cells, el('span'));
                     root.append(data);
                 } else {
                     root.append(renderChat(folder, { name: 'Mock parent chat', children: [], ms: 1, count: 12 }, 0, scope === 'pinned', surface));
@@ -81,7 +80,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             };
             const render = () => {
                 for (const root of document.querySelectorAll('.chatfolders-root')) {
-                    const surface = columnSurface(root);
+                    const surface = 'welcome';
                     root.replaceChildren(columns.prepareRoot(root));
                     for (const scope of Object.keys(COLUMN_SCOPES)) row(surface, scope, root);
                 }
@@ -89,13 +88,12 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             window.fixture = { log, getStore: () => store, reload: () => { store = JSON.parse(JSON.stringify(store)); render(); } };
             render();
         }, {
-            controlsUrl, layoutUrl,
+            controlsUrl, layoutUrl, dateUrl: dataUrl(read('./date-cell.mjs')),
             rendering: section('function syncSortButton(', 'function setSharedChatSort(')
                 + section('function el(', 'function branchKey(')
                 + section('function renderChat(', 'function renderTree('),
         });
         const welcome = page.locator('#welcome');
-        const sidebar = page.locator('#sidebar');
         const defaultWidths = root => root.evaluate(node => {
             const width = id => node.querySelector('.chatFoldersSortRow > [data-cf-column="' + id + '"]').getBoundingClientRect().width;
             return [width('threads'), width('fork')];
@@ -106,7 +104,15 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         const [narrowThreads, narrowFork] = await defaultWidths(welcome);
         assert.ok(narrowThreads < wideThreads);
         assert.equal(narrowFork, narrowThreads);
-        assert.deepEqual(await defaultWidths(sidebar), [narrowThreads, narrowThreads]);
+        // Wrapped rows line up too, including pinned ones.
+        {
+            const spreads = await welcome.evaluate(node => ['threads', 'messages', 'date'].map(id => {
+                const lefts = [...node.querySelectorAll(`[data-cf-scope] > :is([data-cf-column="${id}"]${id === 'threads' ? ', [data-cf-column="fork"]' : ''})`)]
+                    .map(cell => cell.getBoundingClientRect().left);
+                return Math.max(...lefts) - Math.min(...lefts);
+            }));
+            assert.ok(spreads.every(spread => spread < 1.5), String(spreads));
+        }
         await welcome.evaluate(node => { node.style.width = '1094px'; });
         assert.deepEqual(await defaultWidths(welcome), [wideThreads, wideThreads]);
         // Widths saved in a wide window must still fit one line in a narrower one.
@@ -116,6 +122,8 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             fixture.getStore().columnLayouts = { welcome: {
                 folders: scope(['name', 'lore', 'threads', 'messages', 'date']),
                 chats: scope(['name', 'lore', 'fork', 'messages', 'date']),
+                // Separate widths from an older version no longer apply.
+                pinned: scope(['name', 'lore', 'messages', 'date']).map(item => ({ ...item, width: item.width + 40 })),
             } };
             fixture.reload();
         });
@@ -124,13 +132,13 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
             const problems = await welcome.evaluate(node => {
                 const found = [];
                 const lefts = {};
-                for (const row of node.querySelectorAll('[data-cf-scope="folders"], [data-cf-scope="chats"]')) {
+                for (const row of node.querySelectorAll('[data-cf-scope]')) {
                     const cells = [...row.children].map(cell => [cell.dataset.cfColumn, cell.getBoundingClientRect()]);
                     const bounds = row.getBoundingClientRect();
                     for (const [index, [id, rect]] of cells.entries()) {
                         if (index && rect.left < cells[index - 1][1].right - 1) found.push(`${row.className}: ${id} wrapped`);
                         if (rect.right > bounds.right + 1) found.push(`${row.className}: ${id} overflows`);
-                        const key = `${row.dataset.cfScope}-${id}`;
+                        const key = id === 'fork' ? 'threads' : id;
                         if (Math.abs((lefts[key] ??= rect.left) - rect.left) > 1.5) found.push(`${row.className}: ${id} misaligned`);
                     }
                 }
@@ -143,6 +151,19 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         }
         await welcome.evaluate(node => { node.style.width = '717px'; });
         if (process.env.CF_SHOT) await welcome.screenshot({ path: process.env.CF_SHOT });
+        // A pinned divider follows the pointer and moves the same column in every list.
+        const pinnedDivider = welcome.locator('.chatFoldersSortRow[data-cf-scope="pinned"]').getByRole('separator', { name: 'Resize Character' });
+        const pinnedStart = await pinnedDivider.boundingBox();
+        await page.mouse.move(pinnedStart.x + 6, pinnedStart.y + 8);
+        await page.mouse.down();
+        await page.mouse.move(pinnedStart.x - 9, pinnedStart.y + 8, { steps: 4 });
+        await page.mouse.up();
+        assert.ok(Math.abs((await pinnedDivider.boundingBox()).x - pinnedStart.x + 15) < 2.5);
+        const spread = await welcome.evaluate(node => {
+            const lefts = [...node.querySelectorAll('[data-cf-scope] > [data-cf-column="lore"]')].map(cell => cell.getBoundingClientRect().left);
+            return Math.max(...lefts) - Math.min(...lefts);
+        });
+        assert.ok(spread < 1.5, 'all lists move together');
         const squeezed = welcome.locator('.chatFoldersSortRow[data-cf-scope="folders"]').getByRole('separator', { name: 'Resize Character' });
         const squeezedBox = await squeezed.boundingBox();
         await page.mouse.move(squeezedBox.x + 6, squeezedBox.y + 8);
@@ -152,6 +173,18 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         assert.ok(Math.abs((await squeezed.boundingBox()).x - squeezedBox.x + 20) < 2.5, 'divider follows the pointer in a squeezed row');
         await page.evaluate(() => { fixture.getStore().columnLayouts = {}; fixture.reload(); });
         await welcome.evaluate(node => { node.style.width = '1094px'; });
+        const dates = await page.evaluate(() => {
+            const root = document.querySelector('#welcome');
+            return [300, 145, 90, 72].map(px => {
+                for (const scope of ['folders', 'chats', 'pinned']) root.style.setProperty(`--cf-width-${scope}-date`, `${px}px`);
+                const cells = [...root.querySelectorAll('.chatFoldersDate')];
+                const shown = cells.map(cell => [...cell.children].filter(span => span.getClientRects().length));
+                if (cells.some(cell => cell.scrollWidth > cell.clientWidth)) return 'clipped';
+                return [...new Set(shown.map(spans => spans.map(span => span.dataset.cfDate).join()))].join('|');
+            });
+        });
+        assert.deepEqual(dates, ['full', 'medium', 'numeric', 'compact']);
+        await page.evaluate(() => fixture.reload());
         const folderHeader = welcome.locator('.chatFoldersSortRow[data-cf-scope="folders"]');
         const folderData = welcome.locator('.chatFoldersHeader[data-cf-scope="folders"]');
         const order = row => row.locator(':scope > [data-cf-column]').evaluateAll(cells => cells.map(cell => cell.dataset.cfColumn));
@@ -202,6 +235,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         await width.press('Tab');
         assert.equal(await cellWidth(chatHeader, 'lore'), 250);
         assert.equal(await folderHeader.locator('[data-cf-column="lore"]').evaluate(node => node.getBoundingClientRect().width), 250);
+        assert.equal(await cellWidth(welcome.locator('.chatFoldersSortRow[data-cf-scope="pinned"]'), 'lore'), 250);
         assert.equal(await folderData.locator('[data-cf-column="lore"]').evaluate(node => node.getBoundingClientRect().width), 250);
         await panel.getByRole('button', { name: 'Move Lorebook up' }).click();
         assert.deepEqual(await order(folderHeader), ['lore', 'name', 'threads', 'messages', 'date', 'actions']);
@@ -244,7 +278,7 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         assert.equal(await page.evaluate(() => fixture.log.at(-1)), 'rename');
         await panel.getByRole('combobox', { name: 'List to customize' }).selectOption('pinned');
         await panel.getByRole('button', { name: 'Move Last active up' }).click();
-        assert.deepEqual(await order(pinned), ['name', 'lore', 'date', 'messages', 'actions']);
+        assert.deepEqual(await order(pinned), ['name', 'lore', 'threads', 'date', 'messages', 'actions']);
         assert.deepEqual(await order(branch), ['name', 'lore', 'fork', 'messages', 'date', 'actions']);
         const savedSorts = await page.evaluate(() => {
             const { folderSort, chatSort, pinnedSort } = fixture.getStore();
@@ -261,19 +295,6 @@ test('column controls update actual sort and chat rows, persist, and wrap on nar
         }
         assert.ok(await welcome.evaluate(node => node.scrollWidth <= node.clientWidth));
         assert.ok(await branch.locator('.chatFoldersChatLink').evaluate(node => node.getBoundingClientRect().width > 20));
-        await sidebar.getByRole('button', { name: 'Customize sidebar columns' }).click();
-        const sidebarPanel = sidebar.locator('.chatFoldersColumnPanel');
-        await sidebarPanel.getByRole('combobox', { name: 'List to customize' }).selectOption('chats');
-        assert.equal(await sidebarPanel.getByRole('checkbox', { name: 'Lorebook' }).isChecked(), false);
-        await sidebarPanel.getByRole('checkbox', { name: 'Lorebook' }).check();
-        assert.equal(await sidebarPanel.getByRole('checkbox', { name: 'Messages' }).isChecked(), true);
-        const sidebarRow = sidebar.locator('.chatFoldersChat[data-cf-scope="chats"]').last();
-        assert.equal(await sidebarRow.locator('[data-cf-column="lore"]').isVisible(), true);
-        assert.ok(await sidebarRow.locator('.chatFoldersChatLink').evaluate(node => node.getBoundingClientRect().width > 20));
-        assert.ok(await sidebarRow.evaluate(node => node.scrollWidth <= node.clientWidth));
-        assert.ok(await sidebar.evaluate(node => node.scrollWidth <= node.clientWidth));
-        await sidebarPanel.getByRole('combobox', { name: 'List to customize' }).press('Escape');
-        assert.equal(await sidebarPanel.isVisible(), false);
         assert.deepEqual(errors, []);
     } finally {
         await browser.close();

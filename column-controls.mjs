@@ -16,35 +16,46 @@ function button(text, label = text) {
 }
 
 const dictionary = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-export const columnSurface = root => root.classList.contains('chatfolders-sidebar') ? 'sidebar' : 'welcome';
+// The sidebar has no columns. Layouts keep the key they were first saved under.
+const SURFACE = 'welcome';
 
 export function createColumnController({ settings, save }) {
-    const peer = { folders: 'chats', chats: 'folders' };
+    // Every list shares its widths; Threads and Fork count as one column.
+    const peers = scope => Object.keys(COLUMN_SCOPES).filter(other => other !== scope);
     const widthKey = id => id === 'fork' ? 'threads' : id;
-    const savedLayout = (surface, scope) => normalizeColumnLayout(scope, surface, settings().columnLayouts?.[surface]?.[scope]);
-    function getLayout(surface, scope) {
-        const layout = savedLayout(surface, scope);
-        if (!peer[scope]) return layout;
+    // Pinned rows have a blank Threads cell, so size them as a folder row.
+    const widthScope = scope => scope === 'pinned' ? 'folders' : scope;
+    const savedLayout = scope => normalizeColumnLayout(scope, settings().columnLayouts?.[SURFACE]?.[scope]);
+    function getLayout(scope) {
+        const layout = savedLayout(scope);
         // For legacy layouts prefer an explicit folder width, then a chat width.
-        const other = savedLayout(surface, peer[scope]);
+        // Separate pinned widths from older versions are not used.
+        const sources = ['folders', 'chats'].map(source => savedLayout(source));
         for (const item of layout) {
-            const width = other.find(cell => widthKey(cell.id) === widthKey(item.id)).width;
-            item.width = scope === 'folders' ? item.width ?? width : width ?? item.width;
+            const [folder, chat] = sources.map(source => source.find(cell => widthKey(cell.id) === widthKey(item.id)).width);
+            item.width = folder ?? chat;
         }
         return layout;
     }
-    const roots = surface => document.querySelectorAll(`[data-cf-surface="${surface}"]`);
+    const roots = () => document.querySelectorAll('[data-cf-columns]');
 
     function orderCells(row, layout) {
         const cells = new Map([...row.children].map(cell => [cell.dataset.cfColumn, cell]));
-        const defaults = COLUMN_SCOPES[row.dataset.cfScope].columns;
-        row.classList.toggle('chatFoldersDefaultOrder', layout.every((item, index) => item.visible && item.id === defaults[index].id));
         const ordered = layout.map(({ id, visible }) => {
             const cell = cells.get(id);
             cell.hidden = !visible;
             return cell;
         });
         ordered.push(cells.get('actions'));
+        if (row.dataset.cfScope === 'pinned') {
+            // Hold the place of Threads: before the first column that follows it in folders.
+            const folders = getLayout('folders');
+            const threads = folders.findIndex(item => item.id === 'threads');
+            const after = new Set(folders.slice(threads + 1).map(item => item.id)).add('actions');
+            const spacer = cells.get('threads');
+            spacer.hidden = !folders[threads].visible;
+            ordered.splice(ordered.findIndex(cell => after.has(cell.dataset.cfColumn)), 0, spacer);
+        }
         if (ordered.some((cell, index) => row.children[index] !== cell)) row.append(...ordered);
     }
 
@@ -57,42 +68,48 @@ export function createColumnController({ settings, save }) {
         }
     }
 
-    function saveLayout(surface, scope, proposed, reorder = true) {
-        const layout = normalizeColumnLayout(scope, surface, proposed);
+    function saveLayout(scope, proposed, reorder = true) {
+        const layout = normalizeColumnLayout(scope, proposed);
         const s = settings();
         s.columnLayouts = dictionary(s.columnLayouts);
-        s.columnLayouts[surface] = dictionary(s.columnLayouts[surface]);
-        s.columnLayouts[surface][scope] = layout;
-        const linked = peer[scope];
-        if (linked) {
-            const widths = new Map(layout.map(item => [widthKey(item.id), item.width]));
-            s.columnLayouts[surface][linked] = savedLayout(surface, linked).map(item => ({
-                ...item, width: widths.get(widthKey(item.id)),
+        s.columnLayouts[SURFACE] = dictionary(s.columnLayouts[SURFACE]);
+        s.columnLayouts[SURFACE][scope] = layout;
+        const widths = new Map(layout.map(item => [widthKey(item.id), item.width]));
+        for (const linked of peers(scope)) {
+            // The pinned list has no Threads width of its own to share.
+            s.columnLayouts[SURFACE][linked] = savedLayout(linked).map(item => ({
+                ...item, width: widths.has(widthKey(item.id)) ? widths.get(widthKey(item.id)) : item.width,
             }));
         }
-        for (const root of roots(surface)) {
-            applyWidths(root, scope, layout);
-            if (linked) applyWidths(root, linked, s.columnLayouts[surface][linked]);
-            if (reorder) for (const row of root.querySelectorAll(`[data-cf-scope="${scope}"]`)) orderCells(row, layout);
+        for (const root of roots()) {
+            for (const each of Object.keys(COLUMN_SCOPES)) {
+                const current = getLayout(each);
+                applyWidths(root, each, current);
+                // Pinned rows also follow the position and visibility of the folders' Threads.
+                if (reorder && (each === scope || (each === 'pinned' && scope === 'folders'))) {
+                    for (const row of root.querySelectorAll(`[data-cf-scope="${each}"]`)) orderCells(row, current);
+                }
+            }
             const panel = root.querySelector('.chatFoldersColumnPanel');
-            if (panel && (panel.dataset.scope === scope || panel.dataset.scope === linked)) {
+            if (panel) {
                 if (reorder) panel.refreshColumns();
                 else for (const input of panel.querySelectorAll('input[data-width-for]')) {
-                    if (document.activeElement !== input) input.value = s.columnLayouts[surface][panel.dataset.scope].find(item => item.id === input.dataset.widthFor).width ?? '';
+                    if (document.activeElement !== input) input.value = s.columnLayouts[SURFACE][panel.dataset.scope].find(item => item.id === input.dataset.widthFor).width ?? '';
                 }
             }
         }
         save();
     }
 
-    function setWidth(surface, scope, column, width) {
+    function setWidth(scope, column, width) {
         const normalized = normalizeColumnWidth(column, width);
-        const layout = getLayout(surface, scope);
+        const layout = getLayout(scope);
         if (layout.find(item => item.id === column.id).width === normalized) return;
-        saveLayout(surface, scope, layout.map(item => item.id === column.id ? { ...item, width: normalized } : item), false);
+        saveLayout(scope, layout.map(item => item.id === column.id ? { ...item, width: normalized } : item), false);
     }
 
-    function resizeHandle(surface, scope, column) {
+    function resizeHandle(listScope, column) {
+        const scope = widthScope(listScope);
         const handle = element('span', 'chatFoldersColumnResize');
         handle.tabIndex = 0;
         handle.setAttribute('role', 'separator');
@@ -102,14 +119,14 @@ export function createColumnController({ settings, save }) {
         handle.setAttribute('aria-valuemax', String(column.max));
         handle.title = `Resize ${column.label}. Drag or use ← / →. Home or double-click resets the width.`;
         const measuredWidth = () => handle.parentElement.getBoundingClientRect().width;
-        const currentWidth = () => getLayout(surface, scope).find(item => item.id === column.id).width ?? measuredWidth();
+        const currentWidth = () => getLayout(scope).find(item => item.id === column.id).width ?? measuredWidth();
         const announce = () => {
-            const savedWidth = getLayout(surface, scope).find(item => item.id === column.id).width;
+            const savedWidth = getLayout(scope).find(item => item.id === column.id).width;
             handle.setAttribute('aria-valuenow', String(normalizeColumnWidth(column, currentWidth())));
             if (savedWidth === null) handle.setAttribute('aria-valuetext', 'Automatic width');
             else handle.removeAttribute('aria-valuetext');
         };
-        const savedWidth = getLayout(surface, scope).find(item => item.id === column.id).width;
+        const savedWidth = getLayout(scope).find(item => item.id === column.id).width;
         handle.setAttribute('aria-valuenow', String(savedWidth ?? column.min));
         if (savedWidth === null) handle.setAttribute('aria-valuetext', 'Automatic width');
         handle.addEventListener('focus', announce);
@@ -136,14 +153,14 @@ export function createColumnController({ settings, save }) {
             const contentWidth = row.getBoundingClientRect().width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
                 - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
             const occupied = line.reduce((sum, cell) => sum + cell.width + cell.margin, 0) + parseFloat(style.columnGap) * (line.length - 1);
-            return { layout: getLayout(surface, scope), line, freeSpace: Math.max(0, contentWidth - occupied), width: target.width };
+            return { layout: getLayout(scope), line, freeSpace: Math.max(0, contentWidth - occupied), width: target.width };
         };
         const resize = (start, width) => {
             const next = resizeColumnBoundary(scope, start.layout, column.id, width, start.line, start.freeSpace);
-            if (JSON.stringify(next) !== JSON.stringify(getLayout(surface, scope))) saveLayout(surface, scope, next, false);
+            if (JSON.stringify(next) !== JSON.stringify(getLayout(scope))) saveLayout(scope, next, false);
             announce();
         };
-        const resetWidth = () => { setWidth(surface, scope, column, null); announce(); };
+        const resetWidth = () => { setWidth(scope, column, null); announce(); };
         let drag = null;
         handle.addEventListener('pointerdown', event => {
             if (event.button !== 0 || drag) return;
@@ -175,13 +192,19 @@ export function createColumnController({ settings, save }) {
         return handle;
     }
 
-    function attachRow(row, surface, scope, cells, actions) {
+    function attachRow(row, scope, cells, actions) {
         row.dataset.cfScope = scope;
-        const minimums = new Map(COLUMN_SCOPES[scope].columns.map(column => [column.id, column.min]));
+        if (scope === 'pinned') {
+            const spacer = element('span');
+            spacer.setAttribute('aria-hidden', 'true');
+            cells = { ...cells, threads: spacer };
+        }
+        const minimums = new Map(COLUMN_SCOPES[widthScope(scope)].columns.map(column => [column.id, column.min]));
         for (const [id, cell] of Object.entries(cells)) {
+            const source = id === 'threads' ? 'folders' : scope;
             cell.dataset.cfColumn = id;
             cell.classList.add('chatFoldersColumn');
-            cell.style.setProperty('--cf-cell-width', `var(--cf-width-${scope}-${id}, var(--cf-default-${id}))`);
+            cell.style.setProperty('--cf-cell-width', `var(--cf-width-${source}-${id}, var(--cf-default-${id}))`);
             cell.style.setProperty('--cf-cell-min', `${minimums.get(id)}px`);
             if (id === 'name') cell.style.setProperty('--cf-cell-grow', `var(--cf-grow-${scope}-name, 1)`);
             row.append(cell);
@@ -189,12 +212,12 @@ export function createColumnController({ settings, save }) {
         actions.dataset.cfColumn = 'actions';
         actions.classList.add('chatFoldersColumnActions');
         row.append(actions);
-        orderCells(row, getLayout(surface, scope));
+        orderCells(row, getLayout(scope));
     }
 
-    function createControls(surface) {
+    function createControls() {
         const container = element('div', 'chatFoldersColumnControls');
-        const toggle = button('Columns', `Customize ${surface === 'sidebar' ? 'sidebar' : 'chat list'} columns`);
+        const toggle = button('Columns', 'Customize chat list columns');
         toggle.prepend(element('i', 'fa-solid fa-table-columns'));
         toggle.setAttribute('aria-expanded', 'false');
         const panel = element('div', 'chatFoldersColumnPanel');
@@ -206,12 +229,12 @@ export function createColumnController({ settings, save }) {
         }
         const list = element('div', 'chatFoldersColumnList');
         const reset = button('Reset this list', 'Reset this list (order, visibility and widths)');
-        panel.append(scopeSelect, element('small', '', 'Folder and chat widths are shared, including Threads and Fork. Leave a width blank for automatic sizing.'), list, reset);
+        panel.append(scopeSelect, element('small', '', 'Widths are shared by all three lists, and Threads and Fork count as one. Leave a width blank for automatic sizing.'), list, reset);
         container.append(toggle, panel);
         const render = () => {
             const scope = scopeSelect.value;
             panel.dataset.scope = scope;
-            const layout = getLayout(surface, scope);
+            const layout = getLayout(scope);
             const definitions = COLUMN_SCOPES[scope].columns;
             const active = document.activeElement;
             const focusId = list.contains(active) ? active.dataset.control : null;
@@ -225,7 +248,7 @@ export function createColumnController({ settings, save }) {
                 check.checked = item.visible;
                 check.disabled = !!column.required;
                 check.dataset.control = `${item.id}-visible`;
-                check.addEventListener('change', () => saveLayout(surface, scope, getLayout(surface, scope).map(entry => entry.id === item.id ? { ...entry, visible: check.checked } : entry)));
+                check.addEventListener('change', () => saveLayout(scope, getLayout(scope).map(entry => entry.id === item.id ? { ...entry, visible: check.checked } : entry)));
                 label.append(check, element('span', '', column.label + (column.required ? ' (required)' : '')));
                 const width = element('input', 'text_pole chatFoldersColumnWidth');
                 width.type = 'number';
@@ -237,8 +260,8 @@ export function createColumnController({ settings, save }) {
                 width.dataset.control = `${item.id}-width`;
                 width.setAttribute('aria-label', `${column.label} width in pixels`);
                 width.addEventListener('change', () => {
-                    setWidth(surface, scope, column, width.valueAsNumber);
-                    width.value = getLayout(surface, scope).find(entry => entry.id === item.id).width ?? '';
+                    setWidth(scope, column, width.valueAsNumber);
+                    width.value = getLayout(scope).find(entry => entry.id === item.id).width ?? '';
                 });
                 const up = button('↑', `Move ${column.label} up`);
                 const down = button('↓', `Move ${column.label} down`);
@@ -246,8 +269,8 @@ export function createColumnController({ settings, save }) {
                 down.disabled = index === layout.length - 1;
                 up.dataset.control = `${item.id}-up`;
                 down.dataset.control = `${item.id}-down`;
-                up.addEventListener('click', () => saveLayout(surface, scope, moveColumn(getLayout(surface, scope), item.id, -1)));
-                down.addEventListener('click', () => saveLayout(surface, scope, moveColumn(getLayout(surface, scope), item.id, 1)));
+                up.addEventListener('click', () => saveLayout(scope, moveColumn(getLayout(scope), item.id, -1)));
+                down.addEventListener('click', () => saveLayout(scope, moveColumn(getLayout(scope), item.id, 1)));
                 row.append(label, width, up, down);
                 list.append(row);
             }
@@ -261,7 +284,7 @@ export function createColumnController({ settings, save }) {
         };
         panel.refreshColumns = render;
         scopeSelect.addEventListener('change', render);
-        reset.addEventListener('click', () => saveLayout(surface, scopeSelect.value, undefined));
+        reset.addEventListener('click', () => saveLayout(scopeSelect.value, undefined));
         toggle.addEventListener('click', () => {
             panel.hidden = !panel.hidden;
             toggle.setAttribute('aria-expanded', String(!panel.hidden));
@@ -279,10 +302,9 @@ export function createColumnController({ settings, save }) {
     }
 
     function prepareRoot(root) {
-        const surface = columnSurface(root);
-        root.dataset.cfSurface = surface;
-        for (const scope of Object.keys(COLUMN_SCOPES)) applyWidths(root, scope, getLayout(surface, scope));
-        return root.querySelector(':scope > .chatFoldersColumnControls') ?? createControls(surface);
+        root.dataset.cfColumns = '';
+        for (const scope of Object.keys(COLUMN_SCOPES)) applyWidths(root, scope, getLayout(scope));
+        return root.querySelector(':scope > .chatFoldersColumnControls') ?? createControls();
     }
 
     return { attachRow, resizeHandle, prepareRoot };

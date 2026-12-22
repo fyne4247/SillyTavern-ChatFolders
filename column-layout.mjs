@@ -18,7 +18,7 @@ export function normalizeColumnWidth(column, width) {
 }
 
 // Keep older layouts intact and put the new fork reference beside Messages.
-export function normalizeColumnLayout(scope, surface, saved) {
+export function normalizeColumnLayout(scope, saved) {
     const definitions = COLUMN_SCOPES[scope].columns;
     const known = new Map(definitions.map(column => [column.id, column]));
     const layout = [];
@@ -26,8 +26,7 @@ export function normalizeColumnLayout(scope, surface, saved) {
         known.delete(column.id);
         layout.push({
             id: column.id,
-            visible: column.required || (typeof preference?.visible === 'boolean'
-                ? preference.visible : surface !== 'sidebar' || column.id !== 'lore'),
+            visible: column.required || (typeof preference?.visible === 'boolean' ? preference.visible : true),
             width: normalizeColumnWidth(column, preference?.width),
         });
     };
