@@ -99,6 +99,18 @@ test('a chat switch during inspection prevents stale metadata writes', async () 
 // Optional integration against the real installed controller; no Memory Books edits
 // or live data writes. Run with STMB_BRANCH_MODULE=/path/to/branchLorebooks.js.
 const modulePath = process.env.STMB_BRANCH_MODULE;
+
+// Memory Books reads back the saved bindings before it considers a branch copy complete.
+function chatStorage(metadata, rows) {
+    return {
+        saveMetadata: async () => { rows[0].chat_metadata = structuredClone(metadata); },
+        loadChatRecord: async id => {
+            const row = rows.find(row => row.file_name === id + '.jsonl');
+            return row && { metadata: structuredClone(row.chat_metadata) };
+        },
+    };
+}
+
 test('real Memory Books controller: stale reopen copies again; guarded reopen does not', { skip: !modulePath }, async () => {
     const { createBranchLorebookController } = await import(pathToFileURL(modulePath));
     for (const guarded of [false, true]) {
@@ -111,7 +123,7 @@ test('real Memory Books controller: stale reopen copies again; guarded reopen do
                 autoRollbackEnabled: true, autoRollbackApplyToBranches: true } }),
             getWorldNames: () => [...books.keys()], loadWorldInfo: async name => books.get(name),
             saveWorldInfo: async (name, data) => { copyWrites++; books.set(name, data); },
-            updateWorldInfoList: async () => {}, saveMetadata: async () => {},
+            updateWorldInfoList: async () => {}, ...chatStorage(metadata, rows),
         });
         controller.initialize();
         const hook = loadOpeningHook(metadata, rows);
@@ -137,7 +149,7 @@ test('real Memory Books controller still copies a genuine new branch once', { sk
             autoRollbackEnabled: true, autoRollbackApplyToBranches: true } }),
         getWorldNames: () => [...books.keys()], loadWorldInfo: async name => books.get(name),
         saveWorldInfo: async (name, data) => { writes++; books.set(name, data); },
-        updateWorldInfoList: async () => {}, saveMetadata: async () => {},
+        updateWorldInfoList: async () => {}, ...chatStorage(metadata, rows),
     });
     controller.initialize();
     const hook = loadOpeningHook(metadata, rows);
