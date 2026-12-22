@@ -4,7 +4,7 @@ A SillyTavern extension that turns the Recent Chats list on the welcome screen i
 
 Built for long-running roleplays with lots of branches and checkpoints, where the flat recent list stops being useful.
 
-![Recent Chats showing pinned conversations and two expanded folders. Matching symbols in the Fork column link nested chats to their parents.](docs/images/chat-folders.png)
+![Recent Chats showing pinned conversations and two expanded folders. Each branch family sits in an outlined box, matching symbols in the Fork column link nested chats to their parents, and the last opened chat is highlighted.](docs/images/chat-folders.png)
 
 ## Features
 
@@ -25,6 +25,9 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
 - Open/closed folders are remembered between visits.
 - **Returns to your last chat:** when you leave a chat, the list opens its folder, scrolls to it and highlights it. The highlight stays until you open another chat.
 - **Chat Top Bar sidebar:** if you use the [Chat Top Bar](https://github.com/SillyTavern/Extension-TopInfoBar) extension, its sidebar shows every chat as folders instead of only the current character's chats. The open chat is highlighted and its folder opens on its own. The sidebar is a compact version of the main list: one line per chat with its name and a short date, in the order set by the main list's column headings. Hover over a chat to pin, rename or delete it.
+
+  <img src="docs/images/sidebar.png" width="368" alt="The Chat Top Bar sidebar showing the same folders as a compact list, with one line per chat and the open chat highlighted.">
+
 - Optional [Memory Books](https://github.com/aikohanasaki/SillyTavern-MemoryBooks) integration (see below).
 
 ## Installation

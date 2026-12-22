@@ -177,7 +177,7 @@ dialog.chatFoldersSymbolPicker {
     min-width: 0; overflow: hidden; container-type: inline-size;
 }
 .chatFoldersChatNameContent {
-    display: flex; align-items: center; gap: 3px; min-width: 0; white-space: nowrap;
+    position: relative; display: flex; align-items: center; gap: 3px; min-width: 0; white-space: nowrap;
     padding-left: min(calc(var(--cf-depth, 0) * 1.3em), 35cqw);
 }
 .chatFoldersChatNameContent > i,
@@ -259,6 +259,8 @@ dialog.chatFoldersSymbolPicker {
 /* pinned chats */
 .chatFoldersPinMark { display: none; margin-right: 4px; opacity: 0.8; color: var(--SmartThemeQuoteColor); }
 .chatFoldersChat.isPinned .chatFoldersPinMark { display: inline; }
+/* A pin takes the empty caret space instead of pushing the symbol and title over. */
+.chatFoldersChat.isPinned .chatFoldersPinMark:has(+ .chatFoldersBranchSpacer) { position: absolute; margin: 0; }
 .chatFoldersPinAction.chatFoldersPinOn { opacity: 1; color: var(--SmartThemeQuoteColor); }
 .chatFoldersPinnedIcon { display: inline-flex; align-items: center; justify-content: center; width: 2em; color: var(--SmartThemeQuoteColor); }
 /* scoped under the row so it beats ST's `.draggable img { width: 100%; height: 100% }` in the Top Bar sidebar */

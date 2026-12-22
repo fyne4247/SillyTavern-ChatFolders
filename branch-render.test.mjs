@@ -153,6 +153,11 @@ test('branch families work with the column controls, sorting, keyboard and pins'
             assert.equal(lefts.length, 4);
             assert.ok(Math.max(...lefts) - Math.min(...lefts) <= 1, `pinned columns line up: ${lefts}`);
         }
+        const titleLeft = () => chat('Solo').locator('.chatFoldersTopTitle').evaluate(node => node.getBoundingClientRect().left);
+        const unpinned = await titleLeft();
+        await chat('Solo').locator('.chatFoldersPinAction').click();
+        assert.notEqual(await chat('Solo').locator('.chatFoldersPinMark').evaluate(node => getComputedStyle(node).display), 'none');
+        assert.equal(await titleLeft(), unpinned, 'a pin does not push the title over');
         await toggle.press('Enter');
         assert.equal(await chat('Main').isVisible(), false);
         await t.test('reopening retries failed parent and child reads while sorting available forks', async () => {
