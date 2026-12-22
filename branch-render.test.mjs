@@ -146,6 +146,13 @@ test('branch families work with the column controls, sorting, keyboard and pins'
         await page.locator('.chatFoldersPinned .chatFoldersHeader').click();
         assert.equal((await page.locator('.chatFoldersPinned .chatFoldersChat .chatFoldersCount').textContent()).trim(), '25');
         assert.equal(await page.locator('.chatFoldersPinned .chatFoldersSummary').count(), 0);
+        const pinnedLefts = await page.evaluate(() => ['lore', 'messages', 'date'].map(id => [
+            ...document.querySelectorAll(`main > .chatFoldersSortRow > [data-cf-column="${id}"], main .chatFoldersPinned [data-cf-column="${id}"]`),
+        ].map(cell => cell.getBoundingClientRect().left)));
+        for (const lefts of pinnedLefts) {
+            assert.equal(lefts.length, 4);
+            assert.ok(Math.max(...lefts) - Math.min(...lefts) <= 1, `pinned columns line up: ${lefts}`);
+        }
         await toggle.press('Enter');
         assert.equal(await chat('Main').isVisible(), false);
         await t.test('reopening retries failed parent and child reads while sorting available forks', async () => {

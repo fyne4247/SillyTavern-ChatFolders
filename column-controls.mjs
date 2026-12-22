@@ -19,32 +19,42 @@ const dictionary = value => value && typeof value === 'object' && !Array.isArray
 export const columnSurface = root => root.classList.contains('chatfolders-sidebar') ? 'sidebar' : 'welcome';
 
 export function createColumnController({ settings, save }) {
-    const peer = { folders: 'chats', chats: 'folders' };
+    // Every list on a surface shares its widths; Threads and Fork count as one column.
+    const peers = scope => Object.keys(COLUMN_SCOPES).filter(other => other !== scope);
     const widthKey = id => id === 'fork' ? 'threads' : id;
+    // Pinned rows have a blank Threads cell, so size them as a folder row.
+    const widthScope = scope => scope === 'pinned' ? 'folders' : scope;
     const savedLayout = (surface, scope) => normalizeColumnLayout(scope, surface, settings().columnLayouts?.[surface]?.[scope]);
     function getLayout(surface, scope) {
         const layout = savedLayout(surface, scope);
-        if (!peer[scope]) return layout;
         // For legacy layouts prefer an explicit folder width, then a chat width.
-        const other = savedLayout(surface, peer[scope]);
+        // Separate pinned widths from older versions are not used.
+        const sources = ['folders', 'chats'].map(source => savedLayout(surface, source));
         for (const item of layout) {
-            const width = other.find(cell => widthKey(cell.id) === widthKey(item.id)).width;
-            item.width = scope === 'folders' ? item.width ?? width : width ?? item.width;
+            const [folder, chat] = sources.map(source => source.find(cell => widthKey(cell.id) === widthKey(item.id)).width);
+            item.width = folder ?? chat;
         }
         return layout;
     }
     const roots = surface => document.querySelectorAll(`[data-cf-surface="${surface}"]`);
 
-    function orderCells(row, layout) {
+    function orderCells(row, surface, layout) {
         const cells = new Map([...row.children].map(cell => [cell.dataset.cfColumn, cell]));
-        const defaults = COLUMN_SCOPES[row.dataset.cfScope].columns;
-        row.classList.toggle('chatFoldersDefaultOrder', layout.every((item, index) => item.visible && item.id === defaults[index].id));
         const ordered = layout.map(({ id, visible }) => {
             const cell = cells.get(id);
             cell.hidden = !visible;
             return cell;
         });
         ordered.push(cells.get('actions'));
+        if (row.dataset.cfScope === 'pinned') {
+            // Hold the place of Threads: before the first column that follows it in folders.
+            const folders = getLayout(surface, 'folders');
+            const threads = folders.findIndex(item => item.id === 'threads');
+            const after = new Set(folders.slice(threads + 1).map(item => item.id)).add('actions');
+            const spacer = cells.get('threads');
+            spacer.hidden = !folders[threads].visible;
+            ordered.splice(ordered.findIndex(cell => after.has(cell.dataset.cfColumn)), 0, spacer);
+        }
         if (ordered.some((cell, index) => row.children[index] !== cell)) row.append(...ordered);
     }
 
@@ -63,19 +73,24 @@ export function createColumnController({ settings, save }) {
         s.columnLayouts = dictionary(s.columnLayouts);
         s.columnLayouts[surface] = dictionary(s.columnLayouts[surface]);
         s.columnLayouts[surface][scope] = layout;
-        const linked = peer[scope];
-        if (linked) {
-            const widths = new Map(layout.map(item => [widthKey(item.id), item.width]));
+        const widths = new Map(layout.map(item => [widthKey(item.id), item.width]));
+        for (const linked of peers(scope)) {
+            // The pinned list has no Threads width of its own to share.
             s.columnLayouts[surface][linked] = savedLayout(surface, linked).map(item => ({
-                ...item, width: widths.get(widthKey(item.id)),
+                ...item, width: widths.has(widthKey(item.id)) ? widths.get(widthKey(item.id)) : item.width,
             }));
         }
         for (const root of roots(surface)) {
-            applyWidths(root, scope, layout);
-            if (linked) applyWidths(root, linked, s.columnLayouts[surface][linked]);
-            if (reorder) for (const row of root.querySelectorAll(`[data-cf-scope="${scope}"]`)) orderCells(row, layout);
+            for (const each of Object.keys(COLUMN_SCOPES)) {
+                const current = getLayout(surface, each);
+                applyWidths(root, each, current);
+                // Pinned rows also follow the position and visibility of the folders' Threads.
+                if (reorder && (each === scope || (each === 'pinned' && scope === 'folders'))) {
+                    for (const row of root.querySelectorAll(`[data-cf-scope="${each}"]`)) orderCells(row, surface, current);
+                }
+            }
             const panel = root.querySelector('.chatFoldersColumnPanel');
-            if (panel && (panel.dataset.scope === scope || panel.dataset.scope === linked)) {
+            if (panel) {
                 if (reorder) panel.refreshColumns();
                 else for (const input of panel.querySelectorAll('input[data-width-for]')) {
                     if (document.activeElement !== input) input.value = s.columnLayouts[surface][panel.dataset.scope].find(item => item.id === input.dataset.widthFor).width ?? '';
@@ -92,7 +107,8 @@ export function createColumnController({ settings, save }) {
         saveLayout(surface, scope, layout.map(item => item.id === column.id ? { ...item, width: normalized } : item), false);
     }
 
-    function resizeHandle(surface, scope, column) {
+    function resizeHandle(surface, listScope, column) {
+        const scope = widthScope(listScope);
         const handle = element('span', 'chatFoldersColumnResize');
         handle.tabIndex = 0;
         handle.setAttribute('role', 'separator');
@@ -177,11 +193,17 @@ export function createColumnController({ settings, save }) {
 
     function attachRow(row, surface, scope, cells, actions) {
         row.dataset.cfScope = scope;
-        const minimums = new Map(COLUMN_SCOPES[scope].columns.map(column => [column.id, column.min]));
+        if (scope === 'pinned') {
+            const spacer = element('span');
+            spacer.setAttribute('aria-hidden', 'true');
+            cells = { ...cells, threads: spacer };
+        }
+        const minimums = new Map(COLUMN_SCOPES[widthScope(scope)].columns.map(column => [column.id, column.min]));
         for (const [id, cell] of Object.entries(cells)) {
+            const source = id === 'threads' ? 'folders' : scope;
             cell.dataset.cfColumn = id;
             cell.classList.add('chatFoldersColumn');
-            cell.style.setProperty('--cf-cell-width', `var(--cf-width-${scope}-${id}, var(--cf-default-${id}))`);
+            cell.style.setProperty('--cf-cell-width', `var(--cf-width-${source}-${id}, var(--cf-default-${id}))`);
             cell.style.setProperty('--cf-cell-min', `${minimums.get(id)}px`);
             if (id === 'name') cell.style.setProperty('--cf-cell-grow', `var(--cf-grow-${scope}-name, 1)`);
             row.append(cell);
@@ -189,7 +211,7 @@ export function createColumnController({ settings, save }) {
         actions.dataset.cfColumn = 'actions';
         actions.classList.add('chatFoldersColumnActions');
         row.append(actions);
-        orderCells(row, getLayout(surface, scope));
+        orderCells(row, surface, getLayout(surface, scope));
     }
 
     function createControls(surface) {
@@ -206,7 +228,7 @@ export function createColumnController({ settings, save }) {
         }
         const list = element('div', 'chatFoldersColumnList');
         const reset = button('Reset this list', 'Reset this list (order, visibility and widths)');
-        panel.append(scopeSelect, element('small', '', 'Folder and chat widths are shared, including Threads and Fork. Leave a width blank for automatic sizing.'), list, reset);
+        panel.append(scopeSelect, element('small', '', 'Widths are shared by all three lists, and Threads and Fork count as one. Leave a width blank for automatic sizing.'), list, reset);
         container.append(toggle, panel);
         const render = () => {
             const scope = scopeSelect.value;

@@ -17,7 +17,8 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
   - Chats: Branch (name), Lorebook, Forked from, Messages, Last active
   - Lorebook sorts A–Z or Z–A with "None" last, then by name, so characters from the same world end up together
   - The chat sort is shared by every folder
-- **Customizable columns** with shared folder and chat widths. Threads and Fork resize together. Each list keeps its own order and visibility, and pinned conversations have separate widths. The Chat Top Bar sidebar has its own saved layouts.
+- **Customizable columns** with widths shared by folders, chats and pinned conversations, so they stay lined up. Threads and Fork resize together, and pinned chats leave that space blank. Each list keeps its own order and visibility. The Chat Top Bar sidebar has its own saved layouts.
+- **Dates that fit the column.** As Last active gets narrower, dates go from “Monday, December 21, 2026” to “Dec 21, 2026”, “12/21/2026” and “12/21” (with the year added for earlier years). The order follows your browser's language. Hover over a date for the full date and time.
 - **Lorebook dropdowns** for each character and each chat, including "Create new…". A character's extra books are shown as tags.
 - **Rename and delete** chats from the list.
 - **Expand/collapse all**: a button per folder for its branches, and a floating button for every folder. The floating button can be dragged anywhere and remembers where you put it.
@@ -40,7 +41,7 @@ Built for long-running roleplays with lots of branches and checkpoints, where th
 - Click a **column header** to sort by it; click again to reverse.
 - Click **Columns** above the folder list (or in the Chat Top Bar sidebar). Choose the list you want to customize. Check or uncheck columns, use the up/down buttons to reorder them, and enter widths in pixels. Leave a width blank for automatic sizing. Names and row actions always stay available.
 - Drag the small divider next to a column heading to resize it. Nearby columns may adjust to keep the row fitted as you drag. With the divider focused, Left/Right adjust its width and Home restores automatic sizing. Double-clicking a divider also restores its automatic width.
-- Column preferences are saved automatically. **Reset this list** restores its original order, visibility and automatic widths, including the sidebar's compact defaults. Resetting folder or chat widths resets both sets of widths on that surface. Columns shrink to stay on one line when the list gets narrower, and wrap in very narrow lists.
+- Column preferences are saved automatically. **Reset this list** restores its original order, visibility and automatic widths, including the sidebar's compact defaults. Resetting widths in one list resets them in the others on that surface. Columns shrink to stay on one line when the list gets narrower, and wrap in very narrow lists.
 - Use the **thumbtack** on a chat to pin or unpin it.
 - Drag the **floating folder button** to move it; click it to expand or collapse everything.
 

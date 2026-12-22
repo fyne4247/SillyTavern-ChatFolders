@@ -19,6 +19,7 @@ import { createForkLoader } from './fork-points.mjs';
 import { createRowGestureCoordinator, syncBranchAriaExpanded } from './row-gestures.js';
 import { COLUMN_SCOPES } from './column-layout.mjs';
 import { columnSurface, createColumnController } from './column-controls.mjs';
+import { dateCell } from './date-cell.mjs';
 import { CREATE, NONE, orderedLorebookOptions } from './lorebook-options.mjs';
 import {
     canAutoLinkChat, createKeyedWriteQueue, createStartupPipeline, matchesCharacterChat, updateActiveChatMetadata,
@@ -211,7 +212,6 @@ function takeWelcomeRead() {
 }
 
 const toMs = (ts) => { try { const m = timestampToMoment(ts); return m.isValid() ? m.valueOf() : NaN; } catch { return NaN; } };
-const fmtDate = (ms) => ms ? new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
 const fmtLong = (ms) => ms ? new Date(ms).toLocaleString() : '';
 
 // ---- opening (mirrors openRecentCharacterChat / openRecentGroupChat in welcome-screen.js, which are not exported) ----
@@ -940,7 +940,7 @@ function renderChat(folder, chat, depth, flat = false, surface = 'welcome', pare
     const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', chat.count, 'Messages');
     const read = () => readForkChat(folder, chat);
     attachPreview(messages, read);
-    const date = el('small', 'chatFoldersDate', fmtDate(chat.ms));
+    const date = dateCell(chat.ms);
     const actions = el('div', 'chatFoldersActions');
     const pinButton = actionButton('fa-thumbtack', 'Pin chat', () => togglePin(folder, chat));
     pinButton.classList.add('chatFoldersPinAction');
@@ -1011,8 +1011,7 @@ function renderSummary(folder, chat, node, surface) {
     else toggle.setAttribute('aria-description', chat.name);
     name.append(caret, branchSymbols.button(folder, chat), toggle);
     const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', count, 'All messages, including the original and shared history in each chat');
-    const date = el('small', 'chatFoldersDate', fmtDate(ms));
-    date.title = fmtLong(ms);
+    const date = dateCell(ms);
     columns.attachRow(row, surface, 'chats', { name, lore: el('span'), fork: el('span'), messages, date }, el('span'));
     row.addEventListener('click', event => {
         if (event.detail > 1) return;
@@ -1143,8 +1142,7 @@ function renderFolder(folder, expandedState, apis, surface) {
     const lore = folder.kind === 'character'
         ? lorebookSelect(primaryBook(folder), 'Character lorebook (every chat with this character)', folder.name, (n) => setCharacterLorebook(folder, n), { folder })
         : el('span');
-    const date = el('small', 'chatFoldersDate', fmtDate(folder.lastMs));
-    date.title = fmtLong(folder.lastMs);
+    const date = dateCell(folder.lastMs);
     const threads = stat(SPOOL_SVG, folder.count, 'Threads (chats)');
     const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', folder.messages, 'Total messages');
     const folderPin = actionButton('fa-thumbtack', settings().pinnedFolders?.includes(folder.key) ? 'Unpin folder' : 'Pin folder', () => {
@@ -1264,8 +1262,7 @@ function renderPinnedFolder(entries, expandedState, apis, surface) {
     const info = el('div', 'chatFoldersInfo');
     info.append(el('strong', 'chatFoldersName', 'Pinned conversations'));
     const lastMs = chats.reduce((m, c) => Math.max(m, c.ms), 0);
-    const date = el('small', 'chatFoldersDate', fmtDate(lastMs));
-    date.title = fmtLong(lastMs);
+    const date = dateCell(lastMs);
     const threads = stat(SPOOL_SVG, chats.length, 'Pinned chats');
     const messages = stat('<i class="fa-solid fa-comment fa-xs"></i>', chats.reduce((n, c) => n + c.count, 0), 'Total messages');
     const identity = el('div', 'chatFoldersFolderIdentity');

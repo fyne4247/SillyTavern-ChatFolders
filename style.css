@@ -40,12 +40,6 @@
     .chatfolders-root:not(.chatfolders-sidebar) :is([data-cf-column="name"], [data-cf-column="lore"]) { flex-shrink: 3; }
 }
 .chatFoldersColumn[hidden] { display: none !important; }
-/* Pinned rows stay flat. Reserve the space used by Threads / Forked from. */
-@container chatfolders (min-width: 1000px) {
-    .chatfolders-root:not(.chatfolders-sidebar) .chatFoldersDefaultOrder[data-cf-scope="pinned"] > [data-cf-column="lore"] {
-        margin-inline-end: calc(var(--cf-default-threads) + 8px);
-    }
-}
 .chatFoldersColumnActions { flex: 0 0 var(--cf-actions); margin-inline-start: auto; min-width: 0; }
 .chatFoldersFolderActions { display: flex; justify-content: flex-end; }
 .chatFoldersFolderIdentity { display: flex; gap: 8px; align-items: center; }
@@ -169,7 +163,13 @@ dialog.chatFoldersSymbolPicker {
 
 /* shared cells */
 .chatFoldersCount, .chatFoldersDate { white-space: nowrap; text-align: right; font-size: var(--cf-font); overflow: hidden; text-overflow: ellipsis; }
-.chatFoldersDate { opacity: 0.8; }
+.chatFoldersDate { opacity: 0.8; container-type: inline-size; }
+/* Show the longest date that fits. The limits leave room for the widest dates in Noto Sans. */
+.chatFoldersDate > span { display: none; }
+@container (min-width: 16.2em) { .chatFoldersDate > [data-cf-date="full"] { display: inline; } }
+@container (6.7em <= width < 16.2em) { .chatFoldersDate > [data-cf-date="medium"] { display: inline; } }
+@container (5.4em <= width < 6.7em) { .chatFoldersDate > [data-cf-date="numeric"] { display: inline; } }
+@container (width < 5.4em) { .chatFoldersDate > [data-cf-date="compact"] { display: inline; } }
 .chatFoldersSpool { width: 0.9em; height: 0.9em; vertical-align: -0.1em; }
 
 /* chat rows */
